@@ -47,6 +47,7 @@ export class DoubleDummySolver {
   private pts = new Int8Array(32);
   private effMask = new Uint32Array(5);
   private tt = new Map<number, number>(); // key -> packed (lo << 8 | hi)
+  private bestMove = new Map<number, number>(); // key -> card that caused the cutoff
   private hands: number[] = [0, 0, 0];
   private world: number[] = [0, 0, 0];
   private scoreBuf: Float64Array[] = Array.from({ length: 40 }, () => new Float64Array(32));
@@ -80,6 +81,7 @@ export class DoubleDummySolver {
     for (let i = 0; i < 3; i++) {
       if ((this.hands[i] & ~this.world[i]) !== 0) {
         this.tt.clear();
+        this.bestMove.clear();
         this.world = [this.hands[0], this.hands[1], this.hands[2]];
         break;
       }
@@ -114,6 +116,7 @@ export class DoubleDummySolver {
 
   clearCache(): void {
     this.tt.clear();
+    this.bestMove.clear();
     this.world = [0, 0, 0];
   }
 
@@ -188,6 +191,17 @@ export class DoubleDummySolver {
     let inPlay = remaining;
     for (const c of this.trick) inPlay |= 1 << c;
     const moves = this.moves(seat, inPlay >>> 0);
+    if (atStart) {
+      const hint = this.bestMove.get(key);
+      if (hint !== undefined) {
+        const i = moves.indexOf(hint);
+        if (i > 0) {
+          moves.splice(i, 1);
+          moves.unshift(hint);
+        }
+      }
+    }
+    let bestCard = moves[0];
     const isMax = this.maximizer(seat);
     let best = isMax ? -1 : 1000;
     for (const m of moves) {
@@ -212,10 +226,16 @@ export class DoubleDummySolver {
       this.seats.pop();
       this.hands[seat] |= 1 << m;
       if (isMax) {
-        if (v > best) best = v;
+        if (v > best) {
+          best = v;
+          bestCard = m;
+        }
         if (best > alpha) alpha = best;
       } else {
-        if (v < best) best = v;
+        if (v < best) {
+          best = v;
+          bestCard = m;
+        }
         if (best < beta) beta = best;
       }
       if (alpha >= beta) break;
@@ -229,6 +249,7 @@ export class DoubleDummySolver {
       else if (best >= b0) lo = Math.max(lo, best);
       else lo = hi = best;
       this.tt.set(key, (lo << 8) | hi);
+      this.bestMove.set(key, bestCard);
     }
     return best;
   }

@@ -1,6 +1,6 @@
 // Trainer: analyses the human's decisions and explains better alternatives.
 import { Analysis, DiscardStat, MoveStat, observe } from '../analysis/analyze';
-import { AnalysisPool } from '../analysis/client';
+import { AnalysisPool, sharedPool } from '../analysis/client';
 import { Card, cardName, sameCard } from '../engine/cards';
 import { Game } from '../engine/game';
 import { cardSvg } from './cardsvg';
@@ -65,7 +65,7 @@ export class Trainer {
   }
 
   private getPool(): AnalysisPool | null {
-    if (!this.pool && typeof Worker !== 'undefined') this.pool = new AnalysisPool();
+    this.pool ??= sharedPool();
     return this.pool;
   }
 

@@ -90,3 +90,21 @@ describe('declarer inference', () => {
     expect(plausibleDeclarer(strong, parseCards('DQ DK'), { kind: 'H', bid: 33, handGame: false })).toBe(false);
   });
 });
+
+describe('sampling robustness', () => {
+  it('still returns worlds when the declarer hand looks implausible', async () => {
+    const { sampleWorlds } = await import('../src/analysis/analyze');
+    const g = new Game({ dealer: 2, seed: 4242 });
+    while (g.phase === 'bidding') botAct(g, g.actor()!);
+    if (g.phase !== 'skat') return; // nobody played
+    const d = g.declarer!;
+    g.takeSkat(d);
+    g.discard(d, [g.hands[d][0], g.hands[d][1]]);
+    // Declare a game the hand cannot support at an absurd bid.
+    g.declare(d, { kind: 'D', hand: false, schneiderAnnounced: false, schwarzAnnounced: false, ouvert: false });
+    while ((g.phase as string) !== 'play') botAct(g, g.actor()!);
+    const viewer = [0, 1, 2].find((s) => s !== d)!;
+    const obs = { ...observe(g, viewer)!, bid: 200 };
+    expect(sampleWorlds(obs, 10, 1).length).toBe(10);
+  });
+});

@@ -47,7 +47,7 @@ Aufbau:
 
 - `src/engine/`: Regel-Engine (Karten, Reizen, Stiche, Spielwert, Ramsch, Bock, Liste). Kein DOM, voll getestet.
 - `src/analysis/`: Double-Dummy-Solver, Stichproben und PIMC-Analyse, Web Worker.
-- `src/bots/`: Computergegner. Derzeit einfache Regeln; Schritt 2 ersetzt das Kartenspiel durch PIMC-Suche (Monte-Carlo über mögliche Kartenverteilungen plus Double-Dummy-Solver).
+- `src/bots/`: Computergegner. `simple.ts` = Stufe „Anfänger“ (Regeln), `strong.ts` = Stufe „stark“ (PIMC für Reizen, Spielwahl, Drücken, Kontra/Re und Kartenspiel; Ramsch noch regelbasiert).
 - `src/ui/`: Oberfläche in TypeScript ohne Framework, eigene SVG-Karten.
 
 Jeder Push auf `main` testet, baut und veröffentlicht die Seite über GitHub Actions.
@@ -55,6 +55,6 @@ Jeder Push auf `main` testet, baut und veröffentlicht die Seite über GitHub Ac
 ## Fahrplan
 
 1. Regel-Engine und spielbarer Prototyp ✓
-2. Starke Computergegner (PIMC, Reiz- und Drückheuristiken, Stärkestufen)
+2. Starke Computergegner (PIMC, Stärkestufen Anfänger/stark) ✓
 3. Trainer: Analyse jedes Zugs und des Drückens ✓; offen: Reiz-Feedback, Ramsch, Übungsaufgaben
 4. Mobil-Feinschliff, Offline-Modus (PWA), Statistik

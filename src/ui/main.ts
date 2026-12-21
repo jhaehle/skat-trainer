@@ -7,6 +7,8 @@ import { Declaration, matadors, nullValue } from '../engine/scoring';
 import { Session, SessionState } from '../engine/session';
 import { SUIT_DEFS, cardBackSvg, cardSvg } from './cardsvg';
 import { Trainer } from './trainer';
+import { sharedPool } from '../analysis/client';
+import { strongAct } from '../bots/strong';
 
 const NAMES = ['Du', 'Anton', 'Berta'];
 const STORAGE_KEY = 'skat-trainer.session.v1';
@@ -26,6 +28,8 @@ let session = loadSession();
 let game: Game = session.newGame();
 // Analysis progress must not rebuild the hand (a click in flight would be lost),
 // so the trainer only refreshes its own bits unless the summary is open.
+const LEVEL_KEY = 'skat-trainer.level.v1';
+let strongBots = localStorage.getItem(LEVEL_KEY) !== 'simple';
 const trainer = new Trainer(() => (game.phase === 'done' ? render() : refreshTrainer()));
 const ui: UiState = {
   selected: [],
@@ -98,9 +102,18 @@ async function runBots(): Promise<void> {
   while (game.phase !== 'done') {
     const seat = game.actor();
     if (seat === null || seat === HUMAN) break;
-    await sleep(game.phase === 'play' ? 550 : 700);
+    const minDelay = game.phase === 'play' ? 550 : 700;
     const before = game.tricks.length;
-    botAct(game, seat);
+    const pool = strongBots ? sharedPool() : null;
+    if (pool) {
+      const t0 = Date.now();
+      await strongAct(game, seat, pool);
+      const rest = minDelay - (Date.now() - t0);
+      if (rest > 0) await sleep(rest);
+    } else {
+      await sleep(minDelay);
+      botAct(game, seat);
+    }
     finalizeIfDone();
     if (game.tricks.length > before) await showTrick();
     render();
@@ -240,7 +253,7 @@ function actionsHtml(): string {
   const actor = game.actor();
   if (actor !== HUMAN || ui.busy) {
     const who = actor !== null ? NAMES[actor] : '';
-    return `<div class="status">${who ? `${who} ist dran …` : ''}</div>`;
+    return `<div class="status">${who ? `${who} ${strongBots ? 'überlegt' : 'ist dran'} …` : ''}</div>`;
   }
   switch (game.phase) {
     case 'bidding': {
@@ -432,6 +445,7 @@ function render(): void {
       <div class="header-totals">${NAMES.map((n, i) => `<span>${n} <b>${session.totals[i]}</b></span>`).join('')}</div>
       <div class="header-actions">
         ${game.tricks.length > 0 && game.phase === 'play' ? btn('lasttrick', ui.showLastTrick ? 'Zurück' : 'Letzter Stich', 'small') : ''}
+        ${btn('level', strongBots ? 'Gegner: stark' : 'Gegner: Anfänger', 'small')}
         ${btn('trainer', trainer.enabled ? 'Trainer: an' : 'Trainer: aus', 'small')}
         ${btn('list', 'Liste', 'small')}
       </div>
@@ -522,6 +536,10 @@ app.addEventListener('click', (ev) => {
       return refreshTrainer();
     case 'trainer':
       trainer.toggle();
+      return render();
+    case 'level':
+      strongBots = !strongBots;
+      localStorage.setItem(LEVEL_KEY, strongBots ? 'strong' : 'simple');
       return render();
     case 'next':
       return nextGame();
