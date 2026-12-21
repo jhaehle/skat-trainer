@@ -28,7 +28,9 @@ export interface Observation {
 }
 
 export function observe(game: Game, viewer: number): Observation | null {
-  if (game.phase !== 'play' || !game.kind || game.kind === 'R' || game.declarer === null || !game.currentTrick) return null;
+  const prePlay = game.phase === 'kontra' || game.phase === 're';
+  if ((game.phase !== 'play' && !prePlay) || !game.kind || game.kind === 'R' || game.declarer === null) return null;
+  const current = game.currentTrick ?? { leader: game.forehand, cards: [], seats: [] };
   const hands: (Card[] | null)[] = [null, null, null];
   hands[viewer] = game.hands[viewer].slice();
   if (game.declaration?.ouvert) hands[game.declarer] = game.hands[game.declarer].slice();
@@ -40,7 +42,7 @@ export function observe(game: Game, viewer: number): Observation | null {
     hands,
     handSizes: game.hands.map((h) => h.length),
     tricks: game.tricks.map((t) => ({ cards: t.cards.slice(), seats: t.seats.slice(), winner: t.winner })),
-    current: { leader: game.currentTrick.leader, cards: game.currentTrick.cards.slice(), seats: game.currentTrick.seats.slice() },
+    current: { leader: current.leader, cards: current.cards.slice(), seats: current.seats.slice() },
     skat: viewerKnowsSkat ? game.discarded.slice() : null,
     target: game.declaration?.schneiderAnnounced ? 90 : 61,
     bid: game.bidValue,
@@ -111,7 +113,9 @@ export function sampleWorlds(obs: Observation, count: number, seed: number): Wor
         while (r >= free[k]) r -= free[k++];
         fill.get(open[k].slot)!.push(c);
       }
-      if (ok && declarerUnknown && budget > 0) {
+      // The filter is a preference, not a hard rule: if the declarer's play
+      // contradicts it (bots and humans do misbid), fall back after 100 tries.
+      if (ok && declarerUnknown && budget > 0 && attempt < 100) {
         // Bayesian shortcut: only keep worlds in which the declarer's cards
         // fit the bid and the announced game.
         budget--;
@@ -179,7 +183,7 @@ function declarerPointsSoFar(obs: Observation): number {
  */
 export function analyzeMoves(
   obs: Observation,
-  opts: { samples: number; seed?: number; timeBudgetMs?: number; onProgress?: (a: Analysis) => void },
+  opts: { samples: number; seed?: number; timeBudgetMs?: number; minSamples?: number; onProgress?: (a: Analysis) => void },
 ): Analysis {
   const seat = (obs.current.leader + obs.current.cards.length) % 3;
   if (seat !== obs.viewer) throw new Error('Analyse nur für den Spieler am Zug');
@@ -245,7 +249,7 @@ export function analyzeMoves(
     }
     used++;
     opts.onProgress?.(result());
-    if (opts.timeBudgetMs && used >= 6 && Date.now() - start > opts.timeBudgetMs) break;
+    if (opts.timeBudgetMs && used >= (opts.minSamples ?? 6) && Date.now() - start > opts.timeBudgetMs) break;
   }
   return result();
 }
@@ -312,6 +316,10 @@ export function analyzeDiscards(input: {
   samples: number;
   seed?: number;
   maxPairs?: number;
+  /** Stop adding worlds after this time (at least 3 worlds are always solved). */
+  timeBudgetMs?: number;
+  /** Evaluate only every count-th pair starting at index (for worker pools). */
+  shard?: { index: number; count: number };
 }): DiscardStat[] {
   const { twelve, kind, declarer } = input;
   const rng = createRng(input.seed ?? 7);
@@ -343,20 +351,106 @@ export function analyzeDiscards(input: {
   const limited = pairs.slice(0, input.maxPairs ?? 16);
   if (!limited.some((p) => key(p) === key(input.chosen))) limited.push(input.chosen);
 
+  const mine = input.shard ? limited.filter((_, i) => i % input.shard!.count === input.shard!.index) : limited;
   const solver = new DoubleDummySolver(kind, declarer);
-  return limited.map((pair) => {
-    const hand = twelve.filter((c) => !pair.some((x) => sameCard(x, c)));
-    let wins = 0;
-    for (const [o1, o2] of worlds) {
+  const opp = [0, 1, 2].filter((s) => s !== declarer);
+  const wins = new Array(mine.length).fill(0);
+  const start = Date.now();
+  let used = 0;
+  // Worlds outside, pairs inside: every pair sees the same worlds, so the
+  // comparison stays fair even when the time budget cuts the run short.
+  for (const [o1, o2] of worlds) {
+    mine.forEach((pair, i) => {
       const hands: Card[][] = [[], [], []];
-      hands[declarer] = hand;
-      const opp = [0, 1, 2].filter((s) => s !== declarer);
+      hands[declarer] = twelve.filter((c) => !pair.some((x) => sameCard(x, c)));
       hands[opp[0]] = o1;
       hands[opp[1]] = o2;
       const st: SolveState = { hands: [maskOf(hands[0]), maskOf(hands[1]), maskOf(hands[2])], trickCards: [], trickSeats: [], leader: input.forehand };
       const won = kind === 'N' ? !solver.reaches(st, 1) : solver.reaches(st, input.target - sumPoints(pair));
+      if (won) wins[i]++;
+    });
+    used++;
+    if (input.timeBudgetMs && used >= 3 && Date.now() - start > input.timeBudgetMs) break;
+  }
+  return mine.map((pair, i) => ({ cards: pair, win: wins[i] / used, samples: used }));
+}
+
+// ---- Position value (Kontra / Re) ---------------------------------------
+
+/** Probability that the viewer's side wins from the current position. */
+export function positionWinChance(obs: Observation, samples: number, seed = 3): number {
+  const worlds = sampleWorlds(obs, samples, seed);
+  if (worlds.length === 0) return 0.5;
+  const solver = new DoubleDummySolver(obs.kind, obs.declarer);
+  const already = declarerPointsSoFar(obs);
+  const isDecl = obs.viewer === obs.declarer;
+  let wins = 0;
+  for (const w of worlds) {
+    const st: SolveState = {
+      hands: [maskOf(w.hands[0]), maskOf(w.hands[1]), maskOf(w.hands[2])],
+      trickCards: obs.current.cards.map(cardIndex),
+      trickSeats: obs.current.seats.slice(),
+      leader: obs.current.leader,
+    };
+    const declWins =
+      obs.kind === 'N' ? !solver.reaches(st, 1) : solver.reaches(st, obs.target - already - sumPoints(w.skat));
+    if (declWins === isDecl) wins++;
+  }
+  return wins / worlds.length;
+}
+
+// ---- Hand evaluation for bidding ----------------------------------------
+
+export interface GameEstimate {
+  kind: TrumpGame;
+  /** Probability to win after picking up the Skat and discarding sensibly. */
+  win: number;
+  /** Game value from the 10 cards alone (what can safely be bid). */
+  value: number;
+  samples: number;
+}
+
+/**
+ * Simulate picking up the Skat: random Skat and opponents' hands, discard
+ * with the heuristic, then solve double-dummy with Vorhand leading.
+ */
+export function evaluateHand(input: {
+  hand: Card[];
+  seat: number;
+  forehand: number;
+  kinds: TrumpGame[];
+  samples: number;
+  seed?: number;
+  discard: (twelve: Card[], kind: TrumpGame) => [Card, Card];
+  timeBudgetMs?: number;
+}): GameEstimate[] {
+  const rng = createRng(input.seed ?? 11);
+  const others = createDeck().filter((c) => !input.hand.some((h) => sameCard(h, c)));
+  const opp = [0, 1, 2].filter((s) => s !== input.seat);
+  const deals: Card[][] = [];
+  for (let n = 0; n < input.samples; n++) deals.push(shuffle(others, rng));
+  const budget = input.timeBudgetMs ? input.timeBudgetMs / input.kinds.length : 0;
+  return input.kinds.map((kind) => {
+    const solver = new DoubleDummySolver(kind, input.seat);
+    let wins = 0;
+    let used = 0;
+    const kindStart = Date.now();
+    for (const d of deals) {
+      if (budget && used >= 2 && Date.now() - kindStart > budget) break;
+      used++;
+      const skat = d.slice(0, 2);
+      const twelve = [...input.hand, ...skat];
+      const away = input.discard(twelve, kind);
+      const mine = twelve.filter((c) => !away.some((a) => sameCard(a, c)));
+      const hands: Card[][] = [[], [], []];
+      hands[input.seat] = mine;
+      hands[opp[0]] = d.slice(2, 12);
+      hands[opp[1]] = d.slice(12, 22);
+      const st: SolveState = { hands: [maskOf(hands[0]), maskOf(hands[1]), maskOf(hands[2])], trickCards: [], trickSeats: [], leader: input.forehand };
+      const won = kind === 'N' ? !solver.reaches(st, 1) : solver.reaches(st, 61 - sumPoints(away));
       if (won) wins++;
     }
-    return { cards: pair, win: wins / worlds.length, samples: worlds.length };
+    const value = kind === 'N' ? 23 : (matadors(input.hand, kind).count + 1) * BASE_VALUE[kind];
+    return { kind, win: wins / used, value, samples: used };
   });
 }
