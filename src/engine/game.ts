@@ -27,7 +27,7 @@ export const DEFAULT_RULES: GameRules = {
   kontra: true,
 };
 
-export type BockTrigger = '60:60' | 'Kontra verloren' | 'Re';
+export type BockTrigger = '60:60' | 'Kontra: Spieler verliert' | 'Re';
 
 export interface GameRecord {
   dealer: number;
@@ -342,7 +342,7 @@ export class Game {
     scores[d] = result.score;
     const triggers: BockTrigger[] = [];
     if (decl.kind !== 'N' && declarerPoints === 60 && this.tricks.length === 10) triggers.push('60:60');
-    if (this.kontra && result.won) triggers.push('Kontra verloren');
+    if (this.kontra && !result.won) triggers.push('Kontra: Spieler verliert');
     if (this.re) triggers.push('Re');
     this.record = {
       dealer: this.dealer,
