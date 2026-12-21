@@ -6,6 +6,7 @@ import { BASE_VALUE, GAME_NAMES, sortHand } from '../engine/rules';
 import { Declaration, matadors, nullValue } from '../engine/scoring';
 import { Session, SessionState } from '../engine/session';
 import { SUIT_DEFS, cardBackSvg, cardSvg } from './cardsvg';
+import { Trainer } from './trainer';
 
 const NAMES = ['Du', 'Anton', 'Berta'];
 const STORAGE_KEY = 'skat-trainer.session.v1';
@@ -23,6 +24,9 @@ interface UiState {
 
 let session = loadSession();
 let game: Game = session.newGame();
+// Analysis progress must not rebuild the hand (a click in flight would be lost),
+// so the trainer only refreshes its own bits unless the summary is open.
+const trainer = new Trainer(() => (game.phase === 'done' ? render() : refreshTrainer()));
 const ui: UiState = {
   selected: [],
   shownTrick: null,
@@ -114,6 +118,7 @@ function finalizeIfDone(): void {
 
 function nextGame(): void {
   game = session.newGame();
+  trainer.newGame();
   ui.selected = [];
   ui.decl = { ouvert: false, schneider: false, schwarz: false };
   ui.showLastTrick = false;
@@ -159,10 +164,10 @@ function lastBidText(seat: number): string | null {
   return ev ? ev.text : null;
 }
 
-function cardButton(card: Card, opts: { playable?: boolean; selected?: boolean; dim?: boolean; action?: string }): string {
+function cardButton(card: Card, opts: { playable?: boolean; selected?: boolean; dim?: boolean; action?: string; badge?: string }): string {
   const cls = ['card', opts.playable ? 'playable' : '', opts.selected ? 'selected' : '', opts.dim ? 'dim' : ''].join(' ');
   const attr = opts.action ? `data-action="${opts.action}" data-card="${cardId(card)}"` : '';
-  return `<button class="${cls}" ${attr} ${opts.action ? '' : 'tabindex="-1"'}>${cardSvg(card)}</button>`;
+  return `<button class="${cls}" ${attr} ${opts.action ? '' : 'tabindex="-1"'}>${opts.badge ?? ''}${cardSvg(card)}</button>`;
 }
 
 function opponentHtml(seat: number): string {
@@ -256,7 +261,10 @@ function actionsHtml(): string {
     case 're':
       return `<span class="hint">${NAMES[game.kontraBy!]} sagt Kontra!</span>` + btn('re', 'Re', 'primary') + btn('nore', 'Gut');
     case 'play':
-      return `<div class="status">Du bist dran.</div>`;
+      return (
+        `<div class="status">Du bist dran.</div>` +
+        (trainer.enabled && game.kind !== 'R' ? btn('hint', trainer.showHint ? 'Tipp ausblenden' : 'Tipp', 'small') : '')
+      );
   }
   return '';
 }
@@ -304,6 +312,7 @@ function handHtml(): string {
         playable,
         dim: game.phase === 'play' && game.actor() === HUMAN && !playable,
         action: playable ? 'play' : undefined,
+        badge: playable ? trainer.badge(c) : '',
       });
     })
     .join('');
@@ -316,6 +325,8 @@ function summaryHtml(): string {
     <div class="overlay">
       <div class="panel summary">
         ${recordDetails(rec)}
+        ${trainer.reviewHtml()}
+        ${allHandsHtml()}
         <div class="skat-reveal">
           <span>${rec.kind === 'R' ? 'Skat' : game.pickedUpSkat ? 'Gedrückt' : 'Skat'}:</span>
           ${(rec.kind === 'R' ? game.skat : game.discarded).map((c) => `<div class="card small">${cardSvg(c)}</div>`).join('')}
@@ -328,6 +339,18 @@ function summaryHtml(): string {
         </div>
       </div>
     </div>`;
+}
+
+function allHandsHtml(): string {
+  const rows = [0, 1, 2]
+    .map((s) => {
+      const cards = sortHand(game.initialDeal.hands[s], game.kind === 'R' ? null : game.kind)
+        .map((c) => `<div class="card mini-card">${cardSvg(c)}</div>`)
+        .join('');
+      return `<div class="hand-row"><span>${NAMES[s]}</span><div>${cards}</div></div>`;
+    })
+    .join('');
+  return `<details class="all-hands"><summary>Alle Karten anzeigen</summary>${rows}</details>`;
 }
 
 function recordDetails(rec: GameRecord): string {
@@ -387,7 +410,18 @@ function listHtml(): string {
     </div>`;
 }
 
+function refreshTrainer(): void {
+  const slot = document.getElementById('trainer-slot');
+  if (slot) slot.innerHTML = trainer.barHtml(game.phase === 'play' && game.actor() === HUMAN);
+  document.querySelectorAll<HTMLElement>('.hand .card[data-card]').forEach((el) => {
+    el.querySelector('.badge')?.remove();
+    const id = el.dataset.card!;
+    if (el.dataset.action === 'play') el.insertAdjacentHTML('afterbegin', trainer.badge({ suit: id[0], rank: id[1] } as Card));
+  });
+}
+
 function render(): void {
+  if (game.phase === 'play' && game.actor() === HUMAN && !ui.busy) trainer.onHumanTurn(game, HUMAN);
   const humanTags: string[] = [];
   if (game.declarer === HUMAN && game.phase !== 'bidding') humanTags.push('<span class="tag decl">Spieler</span>');
   if (game.kontraBy === HUMAN) humanTags.push('<span class="tag kontra">Kontra</span>');
@@ -398,6 +432,7 @@ function render(): void {
       <div class="header-totals">${NAMES.map((n, i) => `<span>${n} <b>${session.totals[i]}</b></span>`).join('')}</div>
       <div class="header-actions">
         ${game.tricks.length > 0 && game.phase === 'play' ? btn('lasttrick', ui.showLastTrick ? 'Zurück' : 'Letzter Stich', 'small') : ''}
+        ${btn('trainer', trainer.enabled ? 'Trainer: an' : 'Trainer: aus', 'small')}
         ${btn('list', 'Liste', 'small')}
       </div>
     </header>
@@ -410,6 +445,7 @@ function render(): void {
     <section class="me">
       <div class="name">${NAMES[HUMAN]} <small>${seatRole(HUMAN)}</small> ${humanTags.join('')} ${myBid ? `<span class="bubble inline">${myBid}</span>` : ''}</div>
       <div class="actions">${actionsHtml()}</div>
+      <div id="trainer-slot">${trainer.barHtml(game.phase === 'play' && game.actor() === HUMAN)}</div>
       ${ui.error ? `<div class="error">${ui.error}</div>` : ''}
       <div class="hand ${game.hands[HUMAN].length > 10 ? 'twelve' : ''}">${handHtml()}</div>
     </section>
@@ -462,7 +498,10 @@ app.addEventListener('click', (ev) => {
         ui.error = 'Farb- und Grand-Ouvert gibt es nur als Handspiel.';
         return render();
       }
-      return void act(() => game.declare(HUMAN, d));
+      return void act(() => {
+        game.declare(HUMAN, d);
+        trainer.onHumanDeclared(game, HUMAN);
+      });
     }
     case 'kontra':
       return void act(() => game.sayKontra(HUMAN, true));
@@ -473,7 +512,17 @@ app.addEventListener('click', (ev) => {
     case 'nore':
       return void act(() => game.sayRe(HUMAN, false));
     case 'play':
-      return void act(() => game.play(HUMAN, card!));
+      return void act(() => {
+        trainer.onHumanPlay(game, card!);
+        game.play(HUMAN, card!);
+      });
+    case 'hint':
+      trainer.showHint = !trainer.showHint;
+      el.textContent = trainer.showHint ? 'Tipp ausblenden' : 'Tipp';
+      return refreshTrainer();
+    case 'trainer':
+      trainer.toggle();
+      return render();
     case 'next':
       return nextGame();
     case 'list':

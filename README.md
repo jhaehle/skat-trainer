@@ -17,6 +17,23 @@ Grundlage ist die Internationale Skatordnung (ISkO), ergänzt um diese Hausregel
 | Kontra/Re | Vor dem ersten Ausspiel. Kontra verdoppelt den Spielwert, Re verdoppelt nochmals. |
 | Bock | Auslöser: Spiel 60:60, Spieler verliert ein Spiel, gegen das Kontra gegeben wurde, jedes Re. Jeder Auslöser bringt eine Bockrunde (3 Spiele, jedes zählt doppelt). Mehrere Bockrunden werden nacheinander gespielt, nicht übereinander. Ramsch zählt auch im Bock 120. |
 
+## Trainer
+
+Der Trainer (oben rechts ein- und ausschaltbar) bewertet deine Entscheidungen im Kartenspiel:
+
+- **Tipp:** zeigt für jede spielbare Karte die Gewinnchance deiner Partei, die beste Karte ist gelb markiert.
+- **Feedback nach jedem Zug:** Bester Zug / Gut / Ungenau / Fehler, mit der besseren Alternative.
+- **Drücken:** vergleicht deine zwei gedrückten Karten mit den sinnvollsten Alternativen.
+- **Rückblick** am Spielende, dazu alle Blätter zum Nachvollziehen.
+
+So funktioniert es (PIMC): Der Trainer erzeugt viele zufällige Kartenverteilungen, die zu deinem Wissen passen
+(eigene Karten, gespielte Karten, gezeigte Fehlfarben, und eine Spielerhand, die zum Reizwert und zur Ansage passt).
+Jede Verteilung löst ein Double-Dummy-Solver exakt (alle Karten offen, alle spielen perfekt).
+Die Gewinnchance ist der Anteil der Verteilungen, in denen deine Partei gewinnt; Schneider fließt als kleiner Zusatz ein.
+Die Rechnung läuft parallel in Web Workern. Beim ersten Stich ist sie wegen der vielen offenen Karten am langsamsten (einige Sekunden).
+
+Grenzen: PIMC unterschätzt den Wert von Informationsverschleierung, und Rückschlüsse aus dem Reizen der Gegenspieler fließen noch nicht ein. Ramsch wird noch nicht analysiert.
+
 ## Entwicklung
 
 ```bash
@@ -29,6 +46,7 @@ npm run build   # statischer Build nach dist/
 Aufbau:
 
 - `src/engine/`: Regel-Engine (Karten, Reizen, Stiche, Spielwert, Ramsch, Bock, Liste). Kein DOM, voll getestet.
+- `src/analysis/`: Double-Dummy-Solver, Stichproben und PIMC-Analyse, Web Worker.
 - `src/bots/`: Computergegner. Derzeit einfache Regeln; Schritt 2 ersetzt das Kartenspiel durch PIMC-Suche (Monte-Carlo über mögliche Kartenverteilungen plus Double-Dummy-Solver).
 - `src/ui/`: Oberfläche in TypeScript ohne Framework, eigene SVG-Karten.
 
@@ -36,7 +54,7 @@ Jeder Push auf `main` testet, baut und veröffentlicht die Seite über GitHub Ac
 
 ## Fahrplan
 
-1. Regel-Engine und spielbarer Prototyp ← *aktueller Stand*
+1. Regel-Engine und spielbarer Prototyp ✓
 2. Starke Computergegner (PIMC, Reiz- und Drückheuristiken, Stärkestufen)
-3. Trainer: Analyse jedes Zugs, Replay, Übungen zu Reizen, Drücken, Gegenspiel
+3. Trainer: Analyse jedes Zugs und des Drückens ✓; offen: Reiz-Feedback, Ramsch, Übungsaufgaben
 4. Mobil-Feinschliff, Offline-Modus (PWA), Statistik
