@@ -1,0 +1,27 @@
+{
+  "name": "skat-trainer",
+  "version": "1.0.0",
+  "description": "Skat-Trainer mit Computergegnern (ISkO, Ramsch, Bock) im Browser",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jhaehle/skat-trainer.git"
+  },
+  "bugs": {
+    "url": "https://github.com/jhaehle/skat-trainer/issues"
+  },
+  "homepage": "https://github.com/jhaehle/skat-trainer#readme",
+  "devDependencies": {
+    "typescript": "^7.1.2",
+    "vite": "^8.4.5",
+    "vitest": "^5.1.2"
+  },
+  "private": true,
+  "type": "module"
+}
