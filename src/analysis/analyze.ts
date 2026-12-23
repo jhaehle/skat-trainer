@@ -1,9 +1,10 @@
 // PIMC analysis: sample card distributions consistent with what the viewer
 // knows, solve each one double-dummy, and average the results per move.
+import { ramschCard } from '../bots/simple';
 import { Card, cardId, createDeck, createRng, points, sameCard, shuffle, sumPoints } from '../engine/cards';
 import { Game } from '../engine/game';
 import { BASE_VALUE, GameKind, effectiveSuit, isTrump, legalMoves, strength as strengthOf, trickWinnerIndex } from '../engine/rules';
-import { matadors } from '../engine/scoring';
+import { matadors, settleRamsch } from '../engine/scoring';
 import { DoubleDummySolver, SolveState, cardIndex, indexCard, maskOf } from './dds';
 
 type TrumpGame = Exclude<GameKind, 'R'>;
@@ -175,7 +176,7 @@ export function plausibleDeclarer(ten: Card[], skat: Card[], obs: Pick<Observati
 
 export interface MoveStat {
   card: Card;
-  /** Probability (0..1) that the viewer's side wins after this move. */
+  /** Probability (0..1) that the viewer's side wins after this move (Ramsch: does not lose). */
   win: number;
   /** Probability the declarer ends with >= 90 (Schneider). null for Null. */
   schneider: number | null;
@@ -183,12 +184,11 @@ export interface MoveStat {
   schneiderLost: number | null;
   /** Viewer's utility: win chance with small bonus/malus for Schneider. */
   utility: number;
-  /** Ramsch only: expected own points at the end (lower is better). */
-  points: number | null;
   samples: number;
 }
 
 export interface Analysis {
+  kind: GameKind;
   viewer: number;
   moves: MoveStat[];
   samples: number;
@@ -208,32 +208,30 @@ export function analyzeMoves(
 ): Analysis {
   const seat = (obs.current.leader + obs.current.cards.length) % 3;
   if (seat !== obs.viewer) throw new Error('Analyse nur für den Spieler am Zug');
-  const legal = legalMoves(obs.hands[seat]!, obs.current.cards, obs.kind);
+  if (obs.kind === 'R') return analyzeRamsch(obs, opts);
+  const kind: TrumpGame = obs.kind;
+  const legal = legalMoves(obs.hands[seat]!, obs.current.cards, kind);
   const rep = equivalenceClasses(obs, legal);
   const worlds = sampleWorlds(obs, opts.samples, opts.seed ?? 1);
   const isDecl = seat === obs.declarer;
-  const solver = new DoubleDummySolver(obs.kind, obs.declarer);
+  const solver = new DoubleDummySolver(kind, obs.declarer);
   const wins = new Array(legal.length).fill(0);
   const schneiders = new Array(legal.length).fill(0);
   const schneiderLost = new Array(legal.length).fill(0);
-  const ramschPoints = new Array(legal.length).fill(0);
   const already = declarerPointsSoFar(obs);
   const start = Date.now();
   let used = 0;
   const result = (): Analysis => ({
+    kind: obs.kind,
     viewer: obs.viewer,
     samples: used,
     moves: legal.map((card, i) => {
       const win = used ? wins[i] / used : 0;
-      if (obs.kind === 'R') {
-        const pts = used ? ramschPoints[i] / used : 0;
-        return { card, win: 0, schneider: null, schneiderLost: null, utility: -pts / 120, points: pts, samples: used };
-      }
-      if (obs.kind === 'N' || !used) return { card, win, schneider: null, schneiderLost: null, utility: win, points: null, samples: used };
+      if (obs.kind === 'N' || !used) return { card, win, schneider: null, schneiderLost: null, utility: win, samples: used };
       const s = schneiders[i] / used;
       const l = schneiderLost[i] / used;
       const utility = win + (isDecl ? 0.25 * (s - l) : 0.25 * (l - s));
-      return { card, win, schneider: s, schneiderLost: l, utility, points: null, samples: used };
+      return { card, win, schneider: s, schneiderLost: l, utility, samples: used };
     }),
   });
 
@@ -245,14 +243,9 @@ export function analyzeMoves(
       leader: obs.current.leader,
     };
     const base = already + sumPoints(w.skat);
-    solver.skatPoints = sumPoints(w.skat);
     legal.forEach((card, i) => {
       if (rep[i] !== i) return; // same result as its representative
-      const after = afterMove(st, seat, card, obs.kind, obs.declarer, solver.skatPoints);
-      if (obs.kind === 'R') {
-        ramschPoints[i] += already + after.immediate + solver.value(after.state);
-        return;
-      }
+      const after = afterMove(st, seat, card, kind, obs.declarer);
       if (obs.kind === 'N') {
         const declTakes = after.immediate > 0 || solver.reaches(after.state, 1);
         const declWins = !declTakes;
@@ -276,7 +269,6 @@ export function analyzeMoves(
         wins[i] = wins[rep[i]];
         schneiders[i] = schneiders[rep[i]];
         schneiderLost[i] = schneiderLost[rep[i]];
-        ramschPoints[i] = ramschPoints[rep[i]];
       }
     }
     used++;
@@ -309,7 +301,7 @@ function equivalenceClasses(obs: Observation, legal: Card[]): number[] {
 }
 
 /** Apply one move; returns declarer value gained by a completed trick. */
-function afterMove(st: SolveState, seat: number, card: Card, kind: GameKind, declarer: number, skatPoints = 0): { state: SolveState; immediate: number } {
+function afterMove(st: SolveState, seat: number, card: Card, kind: TrumpGame, declarer: number): { state: SolveState; immediate: number } {
   const ci = cardIndex(card);
   const hands: [number, number, number] = [st.hands[0], st.hands[1], st.hands[2]];
   hands[seat] = (hands[seat] & ~(1 << ci)) >>> 0;
@@ -318,12 +310,68 @@ function afterMove(st: SolveState, seat: number, card: Card, kind: GameKind, dec
   if (trickCards.length < 3) return { state: { hands, trickCards, trickSeats, leader: st.leader }, immediate: 0 };
   const cards = trickCards.map(indexCard);
   const w = trickSeats[trickWinnerIndex(cards, kind)];
-  const last = (hands[0] | hands[1] | hands[2]) === 0;
-  const immediate = w !== declarer ? 0 : kind === 'N' ? 1 : sumPoints(cards) + (kind === 'R' && last ? skatPoints : 0);
+  const immediate = w !== declarer ? 0 : kind === 'N' ? 1 : sumPoints(cards);
   return { state: { hands, trickCards: [], trickSeats: [], leader: w }, immediate };
 }
 
+// ---- Ramsch --------------------------------------------------------------
 
+/**
+ * Ramsch: probability of not losing (= not having the most points) per card.
+ * Every sampled deal is played to the end once per legal card. All three
+ * players then follow the rule-based Ramsch play, i.e. each one avoids points
+ * for himself. All cards are compared on the same deals.
+ */
+function analyzeRamsch(obs: Observation, opts: Parameters<typeof analyzeMoves>[1]): Analysis {
+  const legal = legalMoves(obs.hands[obs.viewer]!, obs.current.cards, 'R');
+  const worlds = sampleWorlds(obs, opts.samples, opts.seed ?? 1);
+  const safe = new Array(legal.length).fill(0);
+  const start = Date.now();
+  let used = 0;
+  const result = (): Analysis => ({
+    kind: 'R',
+    viewer: obs.viewer,
+    samples: used,
+    moves: legal.map((card, i) => {
+      const win = used ? safe[i] / used : 0;
+      return { card, win, schneider: null, schneiderLost: null, utility: win, samples: used };
+    }),
+  });
+  for (const w of worlds) {
+    legal.forEach((card, i) => {
+      if (!settleRamsch(playOutRamsch(obs, w, card)).losers.includes(obs.viewer)) safe[i]++;
+    });
+    used++;
+    opts.onProgress?.(result());
+    if (opts.timeBudgetMs && used >= (opts.minSamples ?? 6) && Date.now() - start > opts.timeBudgetMs) break;
+  }
+  return result();
+}
+
+/** Final points per seat after the viewer plays `card`; the Skat goes with the last trick. */
+function playOutRamsch(obs: Observation, w: World, card: Card): [number, number, number] {
+  const pts: [number, number, number] = [0, 0, 0];
+  for (const t of obs.tricks) pts[t.winner] += sumPoints(t.cards);
+  const hands = w.hands.map((h) => h.slice());
+  let leader = obs.current.leader;
+  let trick = obs.current.cards.slice();
+  let next: Card | null = card;
+  while (hands.some((h) => h.length > 0)) {
+    const seat = (leader + trick.length) % 3;
+    const hand = hands[seat];
+    const c: Card = next ?? ramschCard(trick, legalMoves(hand, trick, 'R'));
+    next = null;
+    hand.splice(hand.findIndex((h) => sameCard(h, c)), 1);
+    trick.push(c);
+    if (trick.length === 3) {
+      leader = (leader + trickWinnerIndex(trick, 'R')) % 3;
+      pts[leader] += sumPoints(trick);
+      trick = [];
+    }
+  }
+  pts[leader] += sumPoints(w.skat);
+  return pts;
+}
 
 // ---- Discard analysis --------------------------------------------------
 
@@ -412,6 +460,7 @@ export function analyzeDiscards(input: {
 
 /** Probability that the viewer's side wins from the current position. */
 export function positionWinChance(obs: Observation, samples: number, seed = 3): number {
+  if (obs.kind === 'R') throw new Error('Kein Kontra im Ramsch');
   const worlds = sampleWorlds(obs, samples, seed);
   if (worlds.length === 0) return 0.5;
   const solver = new DoubleDummySolver(obs.kind, obs.declarer);

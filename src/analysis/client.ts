@@ -121,10 +121,9 @@ function merge(parts: Analysis[]): Analysis | null {
     const avg = (f: (x: MoveStat) => number) => valid.reduce((s, p) => s + f(p.moves[i]) * p.samples, 0) / total;
     const sch = m.schneider === null ? null : avg((x) => x.schneider ?? 0);
     const lost = m.schneiderLost === null ? null : avg((x) => x.schneiderLost ?? 0);
-    const pts = m.points === null ? null : avg((x) => x.points ?? 0);
-    return { card: m.card, win, schneider: sch, schneiderLost: lost, utility: avg((x) => x.utility), points: pts, samples: total };
+    return { card: m.card, win, schneider: sch, schneiderLost: lost, utility: avg((x) => x.utility), samples: total };
   });
-  return { viewer: valid[0].viewer, samples: total, moves };
+  return { kind: valid[0].kind, viewer: valid[0].viewer, samples: total, moves };
 }
 
 let shared: AnalysisPool | null = null;

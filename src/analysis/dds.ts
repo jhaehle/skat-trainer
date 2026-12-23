@@ -36,15 +36,10 @@ export interface SolveState {
  * Value semantics:
  * - Farbspiel / Grand: points the declarer still takes (current trick included).
  * - Null: number of tricks the declarer still takes (0 means Null is won).
- * - Ramsch: points the "declarer" (here: the viewer) still takes, including
- *   the Skat for the last trick. Paranoid model: the other two players both
- *   try to load points onto the viewer.
- * The declarer maximizes in trump games, minimizes in Null and Ramsch.
+ * The declarer maximizes in trump games, minimizes in Null.
  */
 export class DoubleDummySolver {
-  readonly kind: GameKind;
-  /** Ramsch only: Skat points that go to whoever wins the last trick. */
-  skatPoints = 0;
+  readonly kind: Exclude<GameKind, 'R'>;
   readonly declarer: number;
   nodes = 0;
   private eff = new Int8Array(32);
@@ -59,7 +54,7 @@ export class DoubleDummySolver {
   private trick: number[] = [];
   private seats: number[] = [];
 
-  constructor(kind: GameKind, declarer: number) {
+  constructor(kind: Exclude<GameKind, 'R'>, declarer: number) {
     this.kind = kind;
     this.declarer = declarer;
     for (let i = 0; i < 32; i++) {
@@ -115,7 +110,7 @@ export class DoubleDummySolver {
       return this.solve({ hands, trickCards, trickSeats, leader: s.leader });
     }
     const w = trickSeats[this.winnerIdx(trickCards)];
-    const v = this.trickValue(trickCards, w, (hands[0] | hands[1] | hands[2]) === 0);
+    const v = this.trickValue(trickCards, w);
     return v + this.solve({ hands, trickCards: [], trickSeats: [], leader: w });
   }
 
@@ -125,23 +120,10 @@ export class DoubleDummySolver {
     this.world = [0, 0, 0];
   }
 
-  private trickValue(cards: number[], winner: number, last = false): number {
+  private trickValue(cards: number[], winner: number): number {
     if (winner !== this.declarer) return 0;
     if (this.kind === 'N') return 1;
-    const p = this.pts[cards[0]] + this.pts[cards[1]] + this.pts[cards[2]];
-    return this.kind === 'R' && last ? p + this.skatPoints : p;
-  }
-
-  /** Exact value by bisection over null-window tests (reuses the table). */
-  value(s: SolveState): number {
-    let lo = 0;
-    let hi = this.kind === 'N' ? 10 : 120 + this.skatPoints;
-    while (lo < hi) {
-      const mid = (lo + hi + 1) >> 1;
-      if (this.reaches(s, mid)) lo = mid;
-      else hi = mid - 1;
-    }
-    return lo;
+    return this.pts[cards[0]] + this.pts[cards[1]] + this.pts[cards[2]];
   }
 
   private winnerIdx(cards: number[]): number {
@@ -162,7 +144,7 @@ export class DoubleDummySolver {
   }
 
   private maximizer(seat: number): boolean {
-    return (seat === this.declarer) !== (this.kind === 'N' || this.kind === 'R');
+    return (seat === this.declarer) !== (this.kind === 'N');
   }
 
   private search(alpha: number, beta: number, leader: number): number {
@@ -184,7 +166,6 @@ export class DoubleDummySolver {
         upper += this.pts[i];
       }
       for (const c of this.trick) upper += this.pts[c];
-      if (this.kind === 'R') upper += this.skatPoints;
     }
     if (beta <= 0) return 0;
     if (alpha >= upper) return upper;
@@ -232,7 +213,7 @@ export class DoubleDummySolver {
         const cards = this.trick;
         const seats = this.seats;
         const w = seats[this.winnerIdx(cards)];
-        const tv = this.trickValue(cards, w, (this.hands[0] | this.hands[1] | this.hands[2]) === 0);
+        const tv = this.trickValue(cards, w);
         this.trick = [];
         this.seats = [];
         v = tv + this.search(alpha - tv, beta - tv, w);

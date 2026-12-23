@@ -24,7 +24,7 @@ Der Trainer (oben rechts ein- und ausschaltbar) bewertet deine Entscheidungen vo
 - **Reizen:** „Tipp“ zeigt beim Reizen die Gewinnchance je sinnvollem Spiel nach Skataufnahme und bis wohin reizbar ist (Grenze: 50 % Gewinnchance, wie bei den starken Gegnern). Nach dem Reizen: zu früh gepasst / zu hoch gereizt / passt.
 - **Spielwahl:** nach der Skataufnahme wird dein Spiel (mit bestem Drücken) mit bis zu drei Alternativen verglichen, über die erwartete Listenpunktzahl (+Wert bei Gewinn, −2× Wert bei Verlust).
 - **Tipp beim Ausspielen:** zeigt für jede spielbare Karte die Gewinnchance deiner Partei, die beste Karte ist gelb markiert.
-- **Ramsch:** ab 8 Karten auf der Hand (3. Stich) exakte Analyse, Ø Augen je Karte. Modell: beide Gegner versuchen gemeinsam, dir möglichst viele Augen zuzuschieben (pessimistisch, aber die Reihenfolge der Karten stimmt). Vorher ist die Suche im Browser zu langsam.
+- **Ramsch:** Verlustrisiko je Karte ab dem 1. Stich, also die Wahrscheinlichkeit, am Ende die meisten Augen zu haben. Dafür werden bis zu 2.000 zufällige, zu deinem Wissen passende Verteilungen je Karte zu Ende gespielt; alle drei Spieler folgen dabei den Ramsch-Regeln der Computergegner (jeder vermeidet Augen für sich). Das ist eine Schätzung, keine exakte Lösung, und auf diese Spielweise zugeschnitten.
 - **Feedback nach jedem Zug:** Bester Zug / Gut / Ungenau / Fehler, mit der besseren Alternative.
 - **Drücken:** vergleicht deine zwei gedrückten Karten mit den sinnvollsten Alternativen.
 - **Rückblick** am Spielende, dazu alle Blätter zum Nachvollziehen.

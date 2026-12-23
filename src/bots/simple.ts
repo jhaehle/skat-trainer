@@ -232,11 +232,11 @@ function unseenCards(game: Game, seat: number): Card[] {
   return createDeck().filter((c) => !known.some((k) => sameCard(k, c)));
 }
 
-function lowest(cards: Card[], kind: GameKind): Card {
+function lowest(cards: readonly Card[], kind: GameKind): Card {
   return cards.slice().sort((a, b) => points(a) - points(b) || strength(a, kind) - strength(b, kind))[0];
 }
 
-function highestBy<T>(items: T[], f: (x: T) => number): T {
+function highestBy<T>(items: readonly T[], f: (x: T) => number): T {
   return items.slice().sort((a, b) => f(b) - f(a))[0];
 }
 
@@ -246,7 +246,7 @@ export function botPlay(game: Game, seat: number): Card {
   const kind = game.kind!;
   const trick = game.currentTrick!;
   if (kind === 'N') return playNull(game, seat, legal);
-  if (kind === 'R') return playRamsch(game, seat, legal);
+  if (kind === 'R') return ramschCard(trick.cards, legal);
 
   const isDecl = seat === game.declarer;
   const unseen = unseenCards(game, seat);
@@ -340,21 +340,21 @@ function playNull(game: Game, seat: number, legal: Card[]): Card {
   return legal.sort((a, b) => st(a) - st(b))[0];
 }
 
-function playRamsch(game: Game, _seat: number, legal: Card[]): Card {
-  const trick = game.currentTrick!;
+/** Rule-based Ramsch play. Also used by the trainer to play out sampled deals. */
+export function ramschCard(trick: readonly Card[], legal: readonly Card[]): Card {
   const kind: GameKind = 'R';
-  if (trick.cards.length === 0) {
+  if (trick.length === 0) {
     const nonJ = legal.filter((c) => c.rank !== 'J');
     return lowest(nonJ.length ? nonJ : legal, kind);
   }
-  const led = effectiveSuit(trick.cards[0], kind);
+  const led = effectiveSuit(trick[0], kind);
   let wIdx = 0;
-  for (let i = 1; i < trick.cards.length; i++) if (beats(trick.cards[i], trick.cards[wIdx], led, kind)) wIdx = i;
-  const winCard = trick.cards[wIdx];
+  for (let i = 1; i < trick.length; i++) if (beats(trick[i], trick[wIdx], led, kind)) wIdx = i;
+  const winCard = trick[wIdx];
   const under = legal.filter((c) => !beats(c, winCard, led, kind));
   if (under.length) return highestBy(under, (c) => points(c) * 2 + strength(c, kind) * 0.1);
   // Must take the trick: if last, at least get rid of a strong card.
-  if (trick.cards.length === 2) return highestBy(legal, (c) => strength(c, kind));
+  if (trick.length === 2) return highestBy(legal, (c) => strength(c, kind));
   return lowest(legal, kind);
 }
 
