@@ -4,6 +4,8 @@
   --ink: #f8f9fa;
   --muted: #b7d3c0;
   --accent: #f2c230;
+  --accent-light: #f8d566;
+  --accent-dark: #d9a916;
   --danger: #e63946;
   --card-w: clamp(44px, 9.2vw, 78px);
   --small-w: clamp(26px, 4.6vw, 40px);
@@ -151,8 +153,14 @@ header h1 { font-size: 1.1rem; margin: 0; letter-spacing: 0.03em; }
   border-radius: 8px;
   cursor: pointer;
 }
-.btn:hover:not(:disabled) { background: rgba(0,0,0,.35); }
 .btn.primary { background: var(--accent); color: #222; border-color: var(--accent); font-weight: 700; }
+/* Touch devices keep :hover after a tap, so only real pointers get hover styles. */
+@media (hover: hover) {
+  .btn:hover:not(:disabled) { background: rgba(0,0,0,.35); }
+  .btn.primary:hover:not(:disabled) { background: var(--accent-light); border-color: var(--accent-light); }
+}
+.btn:active:not(:disabled) { background: rgba(0,0,0,.45); }
+.btn.primary:active:not(:disabled) { background: var(--accent-dark); border-color: var(--accent-dark); }
 .btn.small { padding: 4px 10px; font-size: .85rem; }
 .btn:disabled { opacity: .5; cursor: not-allowed; }
 .btn.warn { border-color: var(--danger); }
