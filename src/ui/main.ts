@@ -279,7 +279,7 @@ function actionsHtml(): string {
     case 'play':
       return (
         `<div class="status">Du bist dran.</div>` +
-        (trainer.enabled && trainer.canAnalyzePlay(game, HUMAN) ? btn('hint', trainer.showHint ? 'Tipp ausblenden' : 'Tipp', 'small') : '')
+        (trainer.enabled ? btn('hint', trainer.showHint ? 'Tipp ausblenden' : 'Tipp', 'small') : '')
       );
   }
   return '';
@@ -369,6 +369,11 @@ function allHandsHtml(): string {
   return `<details class="all-hands"><summary>Alle Karten anzeigen</summary>${rows}</details>`;
 }
 
+function ramschVerb(losers: number[]): string {
+  if (losers.length > 1) return losers.includes(HUMAN) ? 'verliert' : 'verlieren';
+  return losers[0] === HUMAN ? 'verlierst' : 'verliert';
+}
+
 function recordDetails(rec: GameRecord): string {
   if (rec.kind === 'R') {
     const r = rec.ramsch;
@@ -376,7 +381,7 @@ function recordDetails(rec: GameRecord): string {
     return `
       <h2>Ramsch</h2>
       <p>${r.points.map((p, i) => `${NAMES[i]}: ${p} Augen`).join(' · ')}</p>
-      <p><b>${r.losers.map((s) => NAMES[s]).join(' und ')}</b> ${r.losers.length > 1 ? 'verlieren' : 'verliert'}: −${-r.scores[r.losers[0]]}</p>`;
+      <p><b>${r.losers.map((s) => NAMES[s]).join(' und ')}</b> ${ramschVerb(r.losers)}: −${-r.scores[r.losers[0]]}</p>`;
   }
   const res = rec.result!;
   const d = rec.declarer!;
