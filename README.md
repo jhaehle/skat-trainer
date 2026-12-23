@@ -60,4 +60,4 @@ Jeder Push auf `main` testet, baut und veröffentlicht die Seite über GitHub Ac
 1. Regel-Engine und spielbarer Prototyp ✓
 2. Starke Computergegner (PIMC, Stärkestufen Anfänger/stark) ✓
 3. Trainer: Analyse jedes Zugs, Drücken, Reizen, Spielwahl, Ramsch ✓; offen: Übungsaufgaben
-4. Mobil-Feinschliff, Offline-Modus (PWA), Statistik
+4. Handy-Layout ✓ (Hoch- und Querformat, Menü, Hand in zwei Reihen); offen: Offline-Modus (PWA), Statistik
