@@ -10,7 +10,8 @@ type TrumpGame = Exclude<GameKind, 'R'>;
 
 /** Everything a player legitimately knows at a decision point. Serializable. */
 export interface Observation {
-  kind: TrumpGame;
+  /** In Ramsch, `declarer` is the viewer (everyone plays for himself). */
+  kind: GameKind;
   declarer: number;
   viewer: number;
   /** Known hands (viewer's own, open Ouvert hands); null = unknown. */
@@ -29,8 +30,25 @@ export interface Observation {
 
 export function observe(game: Game, viewer: number): Observation | null {
   const prePlay = game.phase === 'kontra' || game.phase === 're';
-  if ((game.phase !== 'play' && !prePlay) || !game.kind || game.kind === 'R' || game.declarer === null) return null;
+  if ((game.phase !== 'play' && !prePlay) || !game.kind) return null;
   const current = game.currentTrick ?? { leader: game.forehand, cards: [], seats: [] };
+  if (game.kind === 'R') {
+    if (game.phase !== 'play') return null;
+    return {
+      kind: 'R',
+      declarer: viewer,
+      viewer,
+      hands: [0, 1, 2].map((s) => (s === viewer ? game.hands[viewer].slice() : null)),
+      handSizes: game.hands.map((h) => h.length),
+      tricks: game.tricks.map((t) => ({ cards: t.cards.slice(), seats: t.seats.slice(), winner: t.winner })),
+      current: { leader: current.leader, cards: current.cards.slice(), seats: current.seats.slice() },
+      skat: null,
+      target: 0,
+      bid: 0,
+      handGame: false,
+    };
+  }
+  if (game.declarer === null) return null;
   const hands: (Card[] | null)[] = [null, null, null];
   hands[viewer] = game.hands[viewer].slice();
   if (game.declaration?.ouvert) hands[game.declarer] = game.hands[game.declarer].slice();
@@ -139,6 +157,7 @@ export function sampleWorlds(obs: Observation, count: number, seed: number): Wor
  */
 export function plausibleDeclarer(ten: Card[], skat: Card[], obs: Pick<Observation, 'kind' | 'bid' | 'handGame'>): boolean {
   const kind = obs.kind;
+  if (kind === 'R') return true;
   const twelve = [...ten, ...skat];
   if (kind === 'N') {
     // Null: no more than one card above the Ober in a suit without cover.
@@ -164,6 +183,8 @@ export interface MoveStat {
   schneiderLost: number | null;
   /** Viewer's utility: win chance with small bonus/malus for Schneider. */
   utility: number;
+  /** Ramsch only: expected own points at the end (lower is better). */
+  points: number | null;
   samples: number;
 }
 
@@ -195,6 +216,7 @@ export function analyzeMoves(
   const wins = new Array(legal.length).fill(0);
   const schneiders = new Array(legal.length).fill(0);
   const schneiderLost = new Array(legal.length).fill(0);
+  const ramschPoints = new Array(legal.length).fill(0);
   const already = declarerPointsSoFar(obs);
   const start = Date.now();
   let used = 0;
@@ -203,11 +225,15 @@ export function analyzeMoves(
     samples: used,
     moves: legal.map((card, i) => {
       const win = used ? wins[i] / used : 0;
-      if (obs.kind === 'N' || !used) return { card, win, schneider: null, schneiderLost: null, utility: win, samples: used };
+      if (obs.kind === 'R') {
+        const pts = used ? ramschPoints[i] / used : 0;
+        return { card, win: 0, schneider: null, schneiderLost: null, utility: -pts / 120, points: pts, samples: used };
+      }
+      if (obs.kind === 'N' || !used) return { card, win, schneider: null, schneiderLost: null, utility: win, points: null, samples: used };
       const s = schneiders[i] / used;
       const l = schneiderLost[i] / used;
       const utility = win + (isDecl ? 0.25 * (s - l) : 0.25 * (l - s));
-      return { card, win, schneider: s, schneiderLost: l, utility, samples: used };
+      return { card, win, schneider: s, schneiderLost: l, utility, points: null, samples: used };
     }),
   });
 
@@ -219,9 +245,14 @@ export function analyzeMoves(
       leader: obs.current.leader,
     };
     const base = already + sumPoints(w.skat);
+    solver.skatPoints = sumPoints(w.skat);
     legal.forEach((card, i) => {
       if (rep[i] !== i) return; // same result as its representative
-      const after = afterMove(st, seat, card, obs.kind, obs.declarer);
+      const after = afterMove(st, seat, card, obs.kind, obs.declarer, solver.skatPoints);
+      if (obs.kind === 'R') {
+        ramschPoints[i] += already + after.immediate + solver.value(after.state);
+        return;
+      }
       if (obs.kind === 'N') {
         const declTakes = after.immediate > 0 || solver.reaches(after.state, 1);
         const declWins = !declTakes;
@@ -245,6 +276,7 @@ export function analyzeMoves(
         wins[i] = wins[rep[i]];
         schneiders[i] = schneiders[rep[i]];
         schneiderLost[i] = schneiderLost[rep[i]];
+        ramschPoints[i] = ramschPoints[rep[i]];
       }
     }
     used++;
@@ -277,7 +309,7 @@ function equivalenceClasses(obs: Observation, legal: Card[]): number[] {
 }
 
 /** Apply one move; returns declarer value gained by a completed trick. */
-function afterMove(st: SolveState, seat: number, card: Card, kind: TrumpGame, declarer: number): { state: SolveState; immediate: number } {
+function afterMove(st: SolveState, seat: number, card: Card, kind: GameKind, declarer: number, skatPoints = 0): { state: SolveState; immediate: number } {
   const ci = cardIndex(card);
   const hands: [number, number, number] = [st.hands[0], st.hands[1], st.hands[2]];
   hands[seat] = (hands[seat] & ~(1 << ci)) >>> 0;
@@ -286,7 +318,8 @@ function afterMove(st: SolveState, seat: number, card: Card, kind: TrumpGame, de
   if (trickCards.length < 3) return { state: { hands, trickCards, trickSeats, leader: st.leader }, immediate: 0 };
   const cards = trickCards.map(indexCard);
   const w = trickSeats[trickWinnerIndex(cards, kind)];
-  const immediate = w !== declarer ? 0 : kind === 'N' ? 1 : sumPoints(cards);
+  const last = (hands[0] | hands[1] | hands[2]) === 0;
+  const immediate = w !== declarer ? 0 : kind === 'N' ? 1 : sumPoints(cards) + (kind === 'R' && last ? skatPoints : 0);
   return { state: { hands, trickCards: [], trickSeats: [], leader: w }, immediate };
 }
 

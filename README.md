@@ -19,9 +19,12 @@ Grundlage ist die Internationale Skatordnung (ISkO), ergänzt um diese Hausregel
 
 ## Trainer
 
-Der Trainer (oben rechts ein- und ausschaltbar) bewertet deine Entscheidungen im Kartenspiel:
+Der Trainer (oben rechts ein- und ausschaltbar) bewertet deine Entscheidungen vom Reizen bis zum letzten Stich:
 
-- **Tipp:** zeigt für jede spielbare Karte die Gewinnchance deiner Partei, die beste Karte ist gelb markiert.
+- **Reizen:** „Tipp“ zeigt beim Reizen die Gewinnchance je sinnvollem Spiel nach Skataufnahme und bis wohin reizbar ist (Grenze: 50 % Gewinnchance, wie bei den starken Gegnern). Nach dem Reizen: zu früh gepasst / zu hoch gereizt / passt.
+- **Spielwahl:** nach der Skataufnahme wird dein Spiel (mit bestem Drücken) mit bis zu drei Alternativen verglichen, über die erwartete Listenpunktzahl (+Wert bei Gewinn, −2× Wert bei Verlust).
+- **Tipp beim Ausspielen:** zeigt für jede spielbare Karte die Gewinnchance deiner Partei, die beste Karte ist gelb markiert.
+- **Ramsch:** ab 8 Karten auf der Hand (3. Stich) exakte Analyse, Ø Augen je Karte. Modell: beide Gegner versuchen gemeinsam, dir möglichst viele Augen zuzuschieben (pessimistisch, aber die Reihenfolge der Karten stimmt). Vorher ist die Suche im Browser zu langsam.
 - **Feedback nach jedem Zug:** Bester Zug / Gut / Ungenau / Fehler, mit der besseren Alternative.
 - **Drücken:** vergleicht deine zwei gedrückten Karten mit den sinnvollsten Alternativen.
 - **Rückblick** am Spielende, dazu alle Blätter zum Nachvollziehen.
@@ -32,7 +35,7 @@ Jede Verteilung löst ein Double-Dummy-Solver exakt (alle Karten offen, alle spi
 Die Gewinnchance ist der Anteil der Verteilungen, in denen deine Partei gewinnt; Schneider fließt als kleiner Zusatz ein.
 Die Rechnung läuft parallel in Web Workern. Beim ersten Stich ist sie wegen der vielen offenen Karten am langsamsten (einige Sekunden).
 
-Grenzen: PIMC unterschätzt den Wert von Informationsverschleierung, und Rückschlüsse aus dem Reizen der Gegenspieler fließen noch nicht ein. Ramsch wird noch nicht analysiert.
+Grenzen: PIMC unterschätzt den Wert von Informationsverschleierung, und Rückschlüsse aus dem Reizen der Gegenspieler fließen noch nicht ein. Die Reizbewertung ist Double-Dummy und damit eher optimistisch für den Spieler (er „sieht“ die Kartenverteilung).
 
 ## Entwicklung
 
@@ -56,5 +59,5 @@ Jeder Push auf `main` testet, baut und veröffentlicht die Seite über GitHub Ac
 
 1. Regel-Engine und spielbarer Prototyp ✓
 2. Starke Computergegner (PIMC, Stärkestufen Anfänger/stark) ✓
-3. Trainer: Analyse jedes Zugs und des Drückens ✓; offen: Reiz-Feedback, Ramsch, Übungsaufgaben
+3. Trainer: Analyse jedes Zugs, Drücken, Reizen, Spielwahl, Ramsch ✓; offen: Übungsaufgaben
 4. Mobil-Feinschliff, Offline-Modus (PWA), Statistik
