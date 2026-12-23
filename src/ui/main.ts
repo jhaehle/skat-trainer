@@ -22,6 +22,7 @@ interface UiState {
   showLastTrick: boolean;
   decl: { ouvert: boolean; schneider: boolean; schwarz: boolean };
   error: string | null;
+  menuOpen: boolean; // header menu on small screens
 }
 
 let session = loadSession();
@@ -39,6 +40,7 @@ const ui: UiState = {
   showLastTrick: false,
   decl: { ouvert: false, schneider: false, schwarz: false },
   error: null,
+  menuOpen: false,
 };
 
 document.body.insertAdjacentHTML('afterbegin', SUIT_DEFS);
@@ -446,8 +448,9 @@ function render(): void {
     <header>
       <h1>Skat-Trainer</h1>
       <div class="header-totals">${NAMES.map((n, i) => `<span>${n} <b>${session.totals[i]}</b></span>`).join('')}</div>
-      <div class="header-actions">
-        ${game.tricks.length > 0 && game.phase === 'play' ? btn('lasttrick', ui.showLastTrick ? 'Zurück' : 'Letzter Stich', 'small') : ''}
+      ${game.tricks.length > 0 && game.phase === 'play' ? btn('lasttrick', ui.showLastTrick ? 'Zurück' : 'Letzter Stich', 'small quick') : ''}
+      ${btn('menu', ui.menuOpen ? '✕' : '☰', 'small menu-toggle')}
+      <div class="header-actions ${ui.menuOpen ? 'open' : ''}">
         ${btn('level', strongBots ? 'Gegner: stark' : 'Gegner: Anfänger', 'small')}
         ${btn('trainer', trainer.enabled ? 'Trainer: an' : 'Trainer: aus', 'small')}
         ${btn('list', 'Liste', 'small')}
@@ -464,7 +467,7 @@ function render(): void {
       <div class="actions">${actionsHtml()}</div>
       <div id="trainer-slot">${trainer.barHtml(game, game.phase === 'play' && game.actor() === HUMAN)}</div>
       ${ui.error ? `<div class="error">${ui.error}</div>` : ''}
-      <div class="hand ${game.hands[HUMAN].length > 10 ? 'twelve' : ''}">${handHtml()}</div>
+      <div class="hand ${game.hands[HUMAN].length > 10 ? 'twelve' : ''}" style="--cols:${Math.max(1, Math.ceil(game.hands[HUMAN].length / 2))}">${handHtml()}</div>
     </section>
     ${summaryHtml()}
     ${listHtml()}
@@ -475,8 +478,13 @@ function render(): void {
 
 app.addEventListener('click', (ev) => {
   const el = (ev.target as HTMLElement).closest<HTMLElement>('[data-action]');
+  if (!el && ui.menuOpen && !(ev.target as HTMLElement).closest('.header-actions')) {
+    ui.menuOpen = false;
+    return render();
+  }
   if (!el || el.tagName === 'INPUT') return;
   const action = el.dataset.action!;
+  if (ui.menuOpen && action !== 'menu') ui.menuOpen = false;
   const card = el.dataset.card ? { suit: el.dataset.card[0], rank: el.dataset.card[1] } as Card : null;
   switch (action) {
     case 'bid':
@@ -537,6 +545,9 @@ app.addEventListener('click', (ev) => {
       trainer.showHint = !trainer.showHint;
       el.textContent = trainer.showHint ? 'Tipp ausblenden' : 'Tipp';
       return refreshTrainer();
+    case 'menu':
+      ui.menuOpen = !ui.menuOpen;
+      return render();
     case 'trainer':
       trainer.toggle();
       return render();
