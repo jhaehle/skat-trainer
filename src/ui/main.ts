@@ -10,7 +10,7 @@ import { Trainer } from './trainer';
 import { sharedPool } from '../analysis/client';
 import { strongAct } from '../bots/strong';
 
-const NAMES = ['Du', 'Anton', 'Berta'];
+const NAMES = ['Du', 'Anton', 'Bodo'];
 const STORAGE_KEY = 'skat-trainer.session.v1';
 const HUMAN = 0;
 
