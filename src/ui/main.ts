@@ -258,10 +258,11 @@ function actionsHtml(): string {
   switch (game.phase) {
     case 'bidding': {
       const t = game.bidding.turn()!;
+      const tip = trainer.enabled ? btn('hint', trainer.showHint ? 'Tipp ausblenden' : 'Tipp', 'small') : '';
       if (t.action === 'bid')
-        return btn('bid', `${t.value} sagen`, 'primary') + btn('pass', 'Passe');
-      if (t.action === 'respond') return btn('hold', `Ja (${t.value})`, 'primary') + btn('pass', 'Passe');
-      return `<span class="hint">Niemand hat gereizt.</span>` + btn('bid', '18 spielen', 'primary') + btn('pass', 'Passe (Ramsch)');
+        return btn('bid', `${t.value} sagen`, 'primary') + btn('pass', 'Passe') + tip;
+      if (t.action === 'respond') return btn('hold', `Ja (${t.value})`, 'primary') + btn('pass', 'Passe') + tip;
+      return `<span class="hint">Niemand hat gereizt.</span>` + btn('bid', '18 spielen', 'primary') + btn('pass', 'Passe (Ramsch)') + tip;
     }
     case 'skat':
       return `<span class="hint">Du hast das Spiel für ${game.bidValue}.</span>` + btn('take', 'Skat aufnehmen', 'primary') + btn('hand', 'Hand spielen');
@@ -276,7 +277,7 @@ function actionsHtml(): string {
     case 'play':
       return (
         `<div class="status">Du bist dran.</div>` +
-        (trainer.enabled && game.kind !== 'R' ? btn('hint', trainer.showHint ? 'Tipp ausblenden' : 'Tipp', 'small') : '')
+        (trainer.enabled && trainer.canAnalyzePlay(game, HUMAN) ? btn('hint', trainer.showHint ? 'Tipp ausblenden' : 'Tipp', 'small') : '')
       );
   }
   return '';
@@ -425,7 +426,7 @@ function listHtml(): string {
 
 function refreshTrainer(): void {
   const slot = document.getElementById('trainer-slot');
-  if (slot) slot.innerHTML = trainer.barHtml(game.phase === 'play' && game.actor() === HUMAN);
+  if (slot) slot.innerHTML = trainer.barHtml(game, game.phase === 'play' && game.actor() === HUMAN);
   document.querySelectorAll<HTMLElement>('.hand .card[data-card]').forEach((el) => {
     el.querySelector('.badge')?.remove();
     const id = el.dataset.card!;
@@ -434,6 +435,8 @@ function refreshTrainer(): void {
 }
 
 function render(): void {
+  if (game.phase === 'bidding') trainer.onBiddingStart(game, HUMAN);
+  else trainer.onBiddingDone(game, HUMAN);
   if (game.phase === 'play' && game.actor() === HUMAN && !ui.busy) trainer.onHumanTurn(game, HUMAN);
   const humanTags: string[] = [];
   if (game.declarer === HUMAN && game.phase !== 'bidding') humanTags.push('<span class="tag decl">Spieler</span>');
@@ -459,7 +462,7 @@ function render(): void {
     <section class="me">
       <div class="name">${NAMES[HUMAN]} <small>${seatRole(HUMAN)}</small> ${humanTags.join('')} ${myBid ? `<span class="bubble inline">${myBid}</span>` : ''}</div>
       <div class="actions">${actionsHtml()}</div>
-      <div id="trainer-slot">${trainer.barHtml(game.phase === 'play' && game.actor() === HUMAN)}</div>
+      <div id="trainer-slot">${trainer.barHtml(game, game.phase === 'play' && game.actor() === HUMAN)}</div>
       ${ui.error ? `<div class="error">${ui.error}</div>` : ''}
       <div class="hand ${game.hands[HUMAN].length > 10 ? 'twelve' : ''}">${handHtml()}</div>
     </section>
