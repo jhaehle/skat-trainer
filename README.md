@@ -23,11 +23,25 @@ Der Trainer (oben rechts ein- und ausschaltbar) bewertet deine Entscheidungen vo
 
 - **Reizen:** „Tipp“ zeigt beim Reizen die Gewinnchance je sinnvollem Spiel nach Skataufnahme und bis wohin reizbar ist (Grenze: 50 % Gewinnchance, wie bei den starken Gegnern). Nach dem Reizen: zu früh gepasst / zu hoch gereizt / passt.
 - **Spielwahl:** nach der Skataufnahme wird dein Spiel (mit bestem Drücken) mit bis zu drei Alternativen verglichen, über die erwartete Listenpunktzahl (+Wert bei Gewinn, −2× Wert bei Verlust).
-- **Tipp beim Ausspielen:** zeigt für jede spielbare Karte die Gewinnchance deiner Partei, die beste Karte ist gelb markiert.
+- **Tipp beim Ausspielen:** zeigt für jede spielbare Karte die Gewinnchance deiner Partei, die beste regelkonforme Karte ist gelb markiert, Karten gegen die Regelsammlung tragen ein ⚠.
+- **Regelsammlung:** Verstöße stehen vor den Prozentwerten, sofort nach dem Zug und im Rückblick (siehe unten).
 - **Ramsch:** Verlustrisiko je Karte ab dem 1. Stich, also die Wahrscheinlichkeit, am Ende die meisten Augen zu haben. Dafür werden bis zu 2.000 zufällige, zu deinem Wissen passende Verteilungen je Karte zu Ende gespielt; alle drei Spieler folgen dabei den Ramsch-Regeln der Computergegner (jeder vermeidet Augen für sich). Das ist eine Schätzung, keine exakte Lösung, und auf diese Spielweise zugeschnitten.
 - **Feedback nach jedem Zug:** Bester Zug / Gut / Ungenau / Fehler, mit der besseren Alternative.
 - **Drücken:** vergleicht deine zwei gedrückten Karten mit den sinnvollsten Alternativen.
 - **Rückblick** am Spielende, dazu alle Blätter zum Nachvollziehen.
+
+### Regelsammlung
+
+Der Trainer prüft jede deiner Karten und dein Drücken gegen eine Sammlung von Faustregeln (`src/analysis/rulebook.ts`). Ein Verstoß wird nur gemeldet, wenn eine Karte spielbar war, die keine Regel bricht. Widersprechen sich Regel und Rechnung um mehr als 5 Punkte, sagt der Trainer das dazu.
+
+| Bereich | Geprüft |
+|---|---|
+| Alleinspieler Farbspiel | Trumpf ziehen ab 5 Trümpfen, lange Fehlfarbe erst nach dem Trumpfziehen, in Mittelhand mit Unter statt 10 stechen, sauber drücken |
+| Alleinspieler Grand | keine blanke 10 anspielen, letzten Unter als Übergang behalten |
+| Gegenspieler | kurzer Weg lange Farbe / langer Weg kurze Farbe (Fassung des Deutschen Skatverbands), kein Trumpf anspielen, im Grand die längste Farbe, Ass-10-x zusammenhalten, richtig schmieren, Lusche abwerfen, Gabel halten, Partner nicht überstechen |
+| Ramsch | nie mit dem Eichel-Unter eröffnen, kleine Unter früh, blanke Volle nie anspielen, aber abwerfen, von unten nach oben, Ausstieg behalten |
+
+Nicht geprüft: Mitzählen und Abwurfsignale (an der Karte nicht erkennbar), „Länge schlägt Buben“ sowie König/Ober früh anspielen (nur als Ausnahme beim Trumpfziehen), Durchmarsch, Jungfrau und Schieben (spielt die App nicht). Für Null enthält die Sammlung keine Regeln.
 
 So funktioniert es (PIMC): Der Trainer erzeugt viele zufällige Kartenverteilungen, die zu deinem Wissen passen
 (eigene Karten, gespielte Karten, gezeigte Fehlfarben, und eine Spielerhand, die zum Reizwert und zur Ansage passt).
