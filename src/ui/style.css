@@ -332,6 +332,9 @@ th:nth-child(3), td:nth-child(3), th:nth-child(4), td:nth-child(4) { text-align:
 .g-best .grade, .grade.g-best, .grade.g-good { color: #95d5b2; }
 .grade.g-inaccurate { color: #ffd166; }
 .grade.g-mistake { color: #ff8fa3; }
+.grade.g-violation { color: #ffb366; }
+.review li.violated { border-left: 3px solid #ffb366; padding-left: 8px; }
+.badge.rule { background: #8a3d00; }
 .review { margin-top: 12px; border-top: 1px solid rgba(255,255,255,.15); padding-top: 8px; }
 .review h3 { margin: 0 0 6px; font-size: 1rem; }
 .review ol { margin: 4px 0; padding-left: 20px; font-size: .88rem; }

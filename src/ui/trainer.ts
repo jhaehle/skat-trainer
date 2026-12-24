@@ -2,8 +2,9 @@
 // Covers bidding, game choice + discard, card play (trump games, Null, Ramsch).
 import { Analysis, DiscardStat, GameEstimate, MoveStat, observe } from '../analysis/analyze';
 import { AnalysisPool, sharedPool } from '../analysis/client';
+import { Violation, checkDiscard, checkMoves } from '../analysis/rulebook';
 import { nullDanger, trumpStrength } from '../bots/simple';
-import { Card, SUITS, Suit, cardName, sameCard } from '../engine/cards';
+import { Card, SUITS, Suit, cardId, cardName, sameCard } from '../engine/cards';
 import { Game } from '../engine/game';
 import { BASE_VALUE, GAME_NAMES, GameKind } from '../engine/rules';
 import { BID_VALUES, matadors } from '../engine/scoring';
@@ -12,12 +13,16 @@ import { cardSvg } from './cardsvg';
 type Kind = Exclude<GameKind, 'R'>;
 
 export type Grade = 'best' | 'good' | 'inaccurate' | 'mistake';
+/** Rules broken per legal card (card id), see rulebook.ts. */
+export type Broken = ReadonlyMap<string, Violation[]>;
 
 export interface Feedback {
   /** Sort key: -2 bidding, -1.5 discard, -1 game choice, 1..10 tricks. */
   order: number;
   grade: Grade;
   html: string;
+  /** Rules of the collection this decision broke. */
+  violations?: Violation[];
 }
 
 const GRADE_TEXT: Record<Grade, string> = {
@@ -38,6 +43,15 @@ const STORAGE = 'skat-trainer.trainer.v1';
 function gradeSpan(g: Grade, label = GRADE_TEXT[g]): string {
   const icon = g === 'best' || g === 'good' ? '✓' : g === 'inaccurate' ? '!' : '✗';
   return `<span class="grade g-${g}">${icon} ${label}</span>`;
+}
+
+/** The broken rules, shown ahead of any calculated number. */
+function violationHtml(vs: Violation[]): string {
+  return vs.map((v) => `<b>${v.rule}.</b> ${v.why}`).join('<br>');
+}
+
+function violationHead(what: string): string {
+  return `<span class="grade g-violation">⚠ Regelverstoß</span> ${what}`;
 }
 
 /** Expected Liste score of a game: +V when won, -2V when lost. */
@@ -108,6 +122,7 @@ export class Trainer {
   bidEstimates: GameEstimate[] | null = null;
   private bidJob: Promise<GameEstimate[] | null> | null = null;
   private bidReviewed = false;
+  private broken: Broken = new Map(); // for the current card decision
   private key = '';
   private gameNo = 0;
   private pool: AnalysisPool | null = null;
@@ -127,6 +142,7 @@ export class Trainer {
     this.feedback = [];
     this.pendingNotes = 0;
     this.analysis = null;
+    this.broken = new Map();
     this.showHint = false;
     this.key = '';
     this.jobs.clear();
@@ -140,7 +156,9 @@ export class Trainer {
     return this.pool;
   }
 
-  private add(f: Feedback): void {
+  /** Add feedback; replaces the preliminary entry when `old` is given. */
+  private add(f: Feedback, old?: Feedback): void {
+    if (old) this.feedback = this.feedback.filter((x) => x !== old);
     this.feedback.push(f);
     this.feedback.sort((a, b) => a.order - b.order);
   }
@@ -214,6 +232,7 @@ export class Trainer {
     this.key = key;
     this.analysis = null;
     const obs = observe(game, seat);
+    this.broken = obs ? checkMoves(obs) : new Map();
     const pool = this.getPool();
     if (!obs || !pool) return;
     const cardsLeft = game.hands[seat].length;
@@ -248,17 +267,22 @@ export class Trainer {
   /** Call right before the human's card is applied. */
   onHumanPlay(game: Game, card: Card): void {
     if (!this.enabled) return;
-    const job = this.jobs.get(this.decisionKey(game));
-    if (!job) return;
+    const key = this.decisionKey(game);
     const trick = game.tricks.length + 1;
     const gameNo = this.gameNo;
     this.showHint = false;
+    const broken: Broken = this.key === key ? this.broken : new Map();
+    // Rules need no calculation, so a violation shows up right away.
+    const early = ruleFeedback(card, trick, broken);
+    if (early) this.add(early);
+    const job = this.jobs.get(key);
+    if (!job) return;
     this.pendingNotes++;
     void job.then((a) => {
       if (gameNo !== this.gameNo) return;
       this.pendingNotes--;
-      const fb = a ? gradeMove(a, card, trick) : null;
-      if (fb) this.add(fb);
+      const fb = a ? gradeMove(a, card, trick, broken) : null;
+      if (fb) this.add(fb, early ?? undefined);
       this.render();
     });
   }
@@ -268,11 +292,17 @@ export class Trainer {
   /** Call after the human declared a game with Skat pickup. */
   onHumanDeclared(game: Game, seat: number): void {
     if (!this.enabled || !game.pickedUpSkat || !game.declaration || !game.kind || game.kind === 'R') return;
-    const pool = this.getPool();
-    if (!pool) return;
     const chosenKind = game.kind;
     const chosen = [game.discarded[0], game.discarded[1]] as [Card, Card];
     const twelve = [...game.hands[seat], ...chosen];
+    const isForehand = seat === game.forehand;
+    const broken = checkDiscard(twelve, chosen, chosenKind, isForehand);
+    const early: Feedback | undefined = broken.length
+      ? { order: -1.5, grade: 'mistake', violations: broken, html: `${violationHead(`Drücken: ${miniCards(chosen)}`)}<br>${violationHtml(broken)}` }
+      : undefined;
+    if (early) this.add(early);
+    const pool = this.getPool();
+    if (!pool) return;
     const bid = game.bidValue;
     const target = game.declaration.schneiderAnnounced ? 90 : 61;
     const alternatives: Kind[] = ([...SUITS, 'G'] as (Suit | 'G')[])
@@ -292,7 +322,8 @@ export class Trainer {
         const ranked = own.slice().sort((a, b) => b.win - a.win);
         const mine = own.find(same) ?? ranked[0];
         if (gameNo !== this.gameNo) return;
-        this.add(discardFeedback(mine, ranked[0], ranked.length));
+        const clean = ranked.filter((s) => !checkDiscard(twelve, s.cards, chosenKind, isForehand).length);
+        this.add(discardFeedback(mine, ranked[0], ranked.length, broken, clean[0]), early);
 
         // Game choice: compare the best discard of each candidate game.
         const ownEv = valueOf(chosenKind) >= bid ? expectedScore(valueOf(chosenKind), ranked[0].win) : -2 * bid;
@@ -332,13 +363,32 @@ export class Trainer {
 
   /** Badge for a card in the hand while the hint is visible. */
   badge(card: Card): string {
-    if (!this.showHint || !this.analysis) return '';
-    const m = this.analysis.moves.find((x) => sameCard(x.card, card));
-    if (!m) return '';
-    const top = Math.max(...this.analysis.moves.map((x) => x.utility));
-    const best = m.utility >= top - 0.02;
-    const label = pct(this.analysis.kind === 'R' ? 1 - m.win : m.win);
-    return `<span class="badge ${best ? 'best' : ''}">${label}</span>`;
+    if (!this.showHint) return '';
+    const bad = this.broken.has(cardId(card));
+    const m = this.analysis?.moves.find((x) => sameCard(x.card, card));
+    if (!m) return bad ? '<span class="badge rule">⚠</span>' : '';
+    // Rules come first: the highlighted tip is the best card that keeps them.
+    const best = !bad && m.utility >= bestUtility(this.analysis!.moves, this.broken) - 0.02;
+    const label = pct(this.analysis!.kind === 'R' ? 1 - m.win : m.win);
+    return `<span class="badge ${bad ? 'rule' : best ? 'best' : ''}">${bad ? '⚠ ' : ''}${label}</span>`;
+  }
+
+  /** Rules that matter for the current decision, shown with the tip. */
+  private ruleHintHtml(): string {
+    if (!this.broken.size) return '';
+    const byRule = new Map<string, string[]>();
+    for (const [id, vs] of this.broken) {
+      for (const v of vs) byRule.set(v.rule, [...(byRule.get(v.rule) ?? []), id]);
+    }
+    const lines = [...byRule].map(([rule, ids]) => `⚠ <b>${rule}.</b> Verstoß: ${ids.map((id) => cardName({ suit: id[0], rank: id[1] } as Card)).join(', ')}`);
+    const moves = this.analysis?.moves;
+    if (moves && !this.analyzing) {
+      const top = moves.slice().sort((a, b) => b.utility - a.utility)[0];
+      if (this.broken.has(cardId(top.card)) && top.utility > bestUtility(moves, this.broken) + 0.05) {
+        lines.push(`<span class="muted">Die Rechnung sieht trotz Regel ${cardName(top.card)} vorn.</span>`);
+      }
+    }
+    return lines.join('<br>');
   }
 
   /** Line under the table: analysis status or the latest feedback. */
@@ -351,6 +401,8 @@ export class Trainer {
     } else {
       const last = this.feedback[this.feedback.length - 1];
       if (last) parts.push(last.html);
+      const rules = isMyTurn && this.showHint ? this.ruleHintHtml() : '';
+      if (rules) parts.push(rules);
       if (isMyTurn && this.showHint && game.kind === 'R') parts.push('<span class="muted">Prozent an den Karten = Verlustrisiko, weniger ist besser</span>');
       if (isMyTurn && this.analyzing) {
         parts.push(`<span class="muted">Trainer analysiert … ${this.analysis ? `${this.analysis.samples} Verteilungen` : ''}</span>`);
@@ -361,10 +413,12 @@ export class Trainer {
 
   reviewHtml(): string {
     if (!this.enabled) return '';
-    const rows = this.feedback.map((f) => `<li class="g-${f.grade}">${f.html}</li>`).join('');
-    const counts = (['mistake', 'inaccurate'] as Grade[])
-      .map((g) => `${this.feedback.filter((f) => f.grade === g).length}× ${GRADE_TEXT[g]}`)
-      .join(', ');
+    const rows = this.feedback.map((f) => `<li class="${f.violations ? 'violated' : `g-${f.grade}`}">${f.html}</li>`).join('');
+    const broken = this.feedback.reduce((n, f) => n + (f.violations?.length ?? 0), 0);
+    const counts = [
+      `${broken}× Regelverstoß`,
+      ...(['mistake', 'inaccurate'] as Grade[]).map((g) => `${this.feedback.filter((f) => !f.violations && f.grade === g).length}× ${GRADE_TEXT[g]}`),
+    ].join(', ');
     const pending = this.pendingNotes > 0 ? '<p class="muted">Weitere Bewertungen werden noch berechnet …</p>' : '';
     if (!rows && !pending) return '';
     return `
@@ -372,7 +426,7 @@ export class Trainer {
         <h3>Trainer-Rückblick ${rows ? `<small class="muted">${counts}</small>` : ''}</h3>
         ${rows ? `<ul>${rows}</ul>` : ''}
         ${pending}
-        <p class="muted small">Gewinnchance = Anteil zufälliger, zu deinem Wissen passender Kartenverteilungen, in denen deine Partei bei bestem Spiel aller gewinnt. Erwartung = durchschnittliche Listenpunkte (+Wert bei Gewinn, −2× Wert bei Verlust). Ramsch: Verlustrisiko = Anteil der Kartenverteilungen, in denen du am Ende die meisten Augen hast, wenn alle drei nach einfachen Regeln Augen vermeiden.</p>
+        <p class="muted small">Regelverstoß = Zug gegen die Skat-Regelsammlung, obwohl eine regelkonforme Karte spielbar war. Gewinnchance = Anteil zufälliger, zu deinem Wissen passender Kartenverteilungen, in denen deine Partei bei bestem Spiel aller gewinnt. Erwartung = durchschnittliche Listenpunkte (+Wert bei Gewinn, −2× Wert bei Verlust). Ramsch: Verlustrisiko = Anteil der Kartenverteilungen, in denen du am Ende die meisten Augen hast, wenn alle drei nach einfachen Regeln Augen vermeiden.</p>
       </div>`;
   }
 }
@@ -382,29 +436,80 @@ function fmt(x: number): string {
   return r > 0 ? `+${r}` : String(r);
 }
 
-function discardFeedback(mine: DiscardStat, best: DiscardStat, variants: number): Feedback {
-  const cards = (s: DiscardStat) => s.cards.map((c) => `<span class="mini">${cardSvg(c)}</span>`).join('');
+function miniCards(cards: readonly Card[]): string {
+  return cards.map((c) => `<span class="mini">${cardSvg(c)}</span>`).join('');
+}
+
+function discardFeedback(mine: DiscardStat, best: DiscardStat, variants: number, broken: Violation[], clean?: DiscardStat): Feedback {
+  const cards = (s: DiscardStat) => miniCards(s.cards);
+  const count = `<span class="muted">(${variants} Varianten)</span>`;
+  if (broken.length) {
+    const better = clean ? `<br>Regelkonform: ${cards(clean)} ${pct(clean.win)} ${count}` : '';
+    const contra = clean && mine.win > clean.win + 0.05 ? ' <span class="muted">Die Rechnung sieht hier dein Drücken vorn.</span>' : '';
+    return {
+      order: -1.5,
+      grade: 'mistake',
+      violations: broken,
+      html: `${violationHead(`Drücken: ${cards(mine)} ${pct(mine.win)}`)}<br>${violationHtml(broken)}${better}${contra}`,
+    };
+  }
   const diff = best.win - mine.win;
   const g: Grade = diff <= 0.05 ? 'best' : diff <= 0.15 ? 'inaccurate' : 'mistake';
   const head = `${gradeSpan(g, g === 'best' ? 'Gut' : GRADE_TEXT[g])} Drücken: ${cards(mine)} ${pct(mine.win)}`;
   const tail = g === 'best' ? '' : ` · besser: ${cards(best)} ${pct(best.win)}`;
-  return { order: -1.5, grade: g, html: `${head}${tail} <span class="muted">(${variants} Varianten)</span>` };
+  return { order: -1.5, grade: g, html: `${head}${tail} ${count}` };
 }
 
-export function gradeMove(a: Analysis, played: Card, trick: number): Feedback | null {
+/** Highest utility among the cards that keep the rules. */
+function bestUtility(moves: MoveStat[], broken: Broken): number {
+  return Math.max(...moves.filter((m) => !broken.has(cardId(m.card))).map((m) => m.utility));
+}
+
+/** Feedback from the rules alone, before (or without) the calculation. */
+export function ruleFeedback(played: Card, trick: number, broken: Broken): Feedback | null {
+  const vs = broken.get(cardId(played));
+  if (!vs) return null;
+  return { order: trick, grade: 'mistake', violations: vs, html: `${violationHead(`Stich ${trick}: ${cardName(played)}`)}<br>${violationHtml(vs)}` };
+}
+
+/**
+ * Grade a card. Rules come first: cards are compared with the best card that
+ * keeps the rules, and any contradiction with the calculation is spelled out.
+ */
+export function gradeMove(a: Analysis, played: Card, trick: number, broken: Broken = new Map()): Feedback | null {
   const ps = a.moves.find((m) => sameCard(m.card, played));
   if (!ps || a.moves.length < 2) return null;
   const ramsch = a.kind === 'R';
-  const top = Math.max(...a.moves.map((m) => m.utility));
-  const best = a.moves.filter((m) => m.utility >= top - 0.02);
+  const top = bestUtility(a.moves, broken);
+  const best = a.moves.filter((m) => !broken.has(cardId(m.card)) && m.utility >= top - 0.02);
   const diff = top - ps.utility;
   let g: Grade;
   if (best.some((m) => sameCard(m.card, played))) g = 'best';
   else g = diff < 0.05 ? 'good' : diff < 0.15 ? 'inaccurate' : 'mistake';
 
   const stat = (m: MoveStat) => (ramsch ? `Verlustrisiko ${pct(1 - m.win)}` : pct(m.win));
+  const list = (ms: MoveStat[]) =>
+    ms
+      .slice(0, 3)
+      .map((m) => `${cardName(m.card)} (${stat(m)})`)
+      .join(' oder ');
+  const vs = broken.get(cardId(played));
+  if (vs) {
+    const contra = diff < -0.05 ? '<br><span class="muted">Die Rechnung sieht hier trotzdem deine Karte vorn.</span>' : '';
+    return {
+      order: trick,
+      grade: 'mistake',
+      violations: vs,
+      html: `${violationHead(`Stich ${trick}: ${cardName(played)} (${stat(ps)})`)}<br>${violationHtml(vs)}<br>Regelkonform: ${list(best)}${contra}`,
+    };
+  }
+  const overall = a.moves.slice().sort((x, y) => y.utility - x.utility)[0];
+  const against =
+    broken.has(cardId(overall.card)) && overall.utility > top + 0.05
+      ? `<br><span class="muted">Die Rechnung sieht ${list([overall])} vorn, das bricht aber die Regel „${broken.get(cardId(overall.card))![0].rule}“.</span>`
+      : '';
   const head = `${gradeSpan(g)} Stich ${trick}: ${cardName(played)} (${stat(ps)})`;
-  if (g === 'best') return { order: trick, grade: g, html: head };
+  if (g === 'best') return { order: trick, grade: g, html: head + against };
   let note = '';
   const b0 = best[0];
   if (Math.abs(b0.win - ps.win) < 0.03 && ps.schneider !== null && b0.schneider !== null) {
@@ -414,9 +519,5 @@ export function gradeMove(a: Analysis, played: Card, trick: number): Feedback | 
       note = `, Spieler schneider: ${pct(ps.schneiderLost ?? 0)} statt ${pct(b0.schneiderLost ?? 0)}`;
     }
   }
-  const alt = best
-    .slice(0, 3)
-    .map((m) => `${cardName(m.card)} (${stat(m)})`)
-    .join(' oder ');
-  return { order: trick, grade: g, html: `${head}, besser: ${alt}${note}` };
+  return { order: trick, grade: g, html: `${head}, besser: ${list(best)}${note}${against}` };
 }
