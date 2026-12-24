@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { GameEstimate, analyzeMoves, observe } from '../src/analysis/analyze';
+import { Analysis, GameEstimate, Observation, analyzeMoves, observe } from '../src/analysis/analyze';
 import { botAct } from '../src/bots/simple';
-import { parseCard } from '../src/engine/cards';
+import { parseCard, parseCards } from '../src/engine/cards';
 import { Game } from '../src/engine/game';
-import { expectedScore, gradeMove, reviewBidding } from '../src/ui/trainer';
+import { expectedScore, gradeMove, leadReason, reviewBidding } from '../src/ui/trainer';
 
 const est = (kind: GameEstimate['kind'], win: number, value: number): GameEstimate => ({ kind, win, value, samples: 24 });
 
@@ -107,7 +107,7 @@ describe('Ramsch trainer', () => {
   });
 
   const stat = (id: string, win: number) => ({ card: parseCard(id), win, schneider: null, schneiderLost: null, utility: win, samples: 100 });
-  const graded = (win: number) => gradeMove({ kind: 'R', viewer: 0, samples: 100, moves: [stat('CA', 0.7), stat('C7', win)] }, parseCard('C7'), 1)!;
+  const graded = (win: number) => gradeMove({ kind: 'R', viewer: 0, samples: 100, joint: [[70, win * 100], [win * 100, win * 100]], moves: [stat('CA', 0.7), stat('C7', win)] }, parseCard('C7'), 1)!;
 
   it('calls a card a mistake only when the risk rises noticeably', () => {
     expect(graded(0.69).grade).toBe('best');
@@ -116,5 +116,26 @@ describe('Ramsch trainer', () => {
     expect(graded(0.5).grade).toBe('mistake');
     expect(graded(0.5).html).toContain('Verlustrisiko 50 %');
     expect(graded(0.5).html).toContain('Eichel-Ass (Verlustrisiko 30 %)');
+  });
+});
+
+describe('advice against a Grand', () => {
+  const stat = (id: string, win: number, samples: number) => ({ card: parseCard(id), win, schneider: 0, schneiderLost: 0, utility: win, samples });
+
+  it('does not call a card worse when the difference is within the noise', () => {
+    // 24 deals, one apart: exactly the case that made the small Unter look best.
+    const few: Analysis = { kind: 'G', viewer: 0, samples: 24, joint: [[18, 14], [14, 17]], moves: [stat('DJ', 18 / 24, 24), stat('DA', 17 / 24, 24)] };
+    const f = gradeMove(few, parseCard('DA'), 1)!;
+    expect(f.grade).toBe('good');
+    expect(f.html).toContain('gleichwertig mit Schellen-Unter');
+    const many: Analysis = { kind: 'G', viewer: 0, samples: 2000, joint: [[1500, 1200], [1200, 1300]], moves: [stat('DA', 0.75, 2000), stat('DJ', 0.65, 2000)] };
+    expect(gradeMove(many, parseCard('DJ'), 1)!.grade).toBe('inaccurate');
+  });
+
+  it('explains the recommended lead', () => {
+    const obs = { kind: 'G', declarer: 2, viewer: 0, hands: [parseCards('DJ DA DK D8 D7 CQ'), null, null], current: { leader: 0, cards: [], seats: [] } } as unknown as Observation;
+    const a: Analysis = { kind: 'G', viewer: 0, samples: 2000, joint: [[800, 200], [200, 300]], moves: [stat('D8', 0.4, 2000), stat('DJ', 0.15, 2000)] };
+    expect(leadReason(obs, a)).toBe('Lange Farbe Schellen anspielen (4 Karten): Der Spieler muss früh stechen oder abwerfen. Unter behalten, er sticht später noch.');
+    expect(leadReason({ ...obs, declarer: 0 }, a)).toBe('');
   });
 });

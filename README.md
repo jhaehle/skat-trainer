@@ -26,6 +26,8 @@ Der Trainer (oben rechts ein- und ausschaltbar) bewertet deine Entscheidungen vo
 - **Tipp beim Ausspielen:** zeigt für jede spielbare Karte die Gewinnchance deiner Partei, die beste regelkonforme Karte ist gelb markiert, Karten gegen die Regelsammlung tragen ein ⚠.
 - **Regelsammlung:** Verstöße stehen vor den Prozentwerten, sofort nach dem Zug und im Rückblick (siehe unten).
 - **Ramsch:** Verlustrisiko je Karte ab dem 1. Stich, also die Wahrscheinlichkeit, am Ende die meisten Augen zu haben. Dafür werden bis zu 2.000 zufällige, zu deinem Wissen passende Verteilungen je Karte zu Ende gespielt; alle drei Spieler folgen dabei den Ramsch-Regeln der Computergegner (jeder vermeidet Augen für sich). Das ist eine Schätzung, keine exakte Lösung, und auf diese Spielweise zugeschnitten.
+- **Gegenspiel beim Grand, Stich 1 bis 3:** bis zu 2.000 Verteilungen werden mit verdeckten Karten nach den Regeln der Computergegner zu Ende gespielt. Der Alleinspieler bekommt dabei nur Blätter, mit denen man Grand spielt (mindestens fünf Unter, Asse und Zehnen mit Ass). Beim Ausspiel steht eine kurze Begründung dabei.
+- **Gleichwertige Karten:** Liegt der Unterschied innerhalb der Messungenauigkeit, sind alle betroffenen Karten gelb markiert und keine davon gilt als Fehler.
 - **Feedback nach jedem Zug:** Bester Zug / Gut / Ungenau / Fehler, mit der besseren Alternative.
 - **Drücken:** vergleicht deine zwei gedrückten Karten mit den sinnvollsten Alternativen.
 - **Rückblick** am Spielende, dazu alle Blätter zum Nachvollziehen.
@@ -45,7 +47,7 @@ Nicht geprüft: Mitzählen und Abwurfsignale (an der Karte nicht erkennbar), „
 
 So funktioniert es (PIMC): Der Trainer erzeugt viele zufällige Kartenverteilungen, die zu deinem Wissen passen
 (eigene Karten, gespielte Karten, gezeigte Fehlfarben, und eine Spielerhand, die zum Reizwert und zur Ansage passt).
-Jede Verteilung löst ein Double-Dummy-Solver exakt (alle Karten offen, alle spielen perfekt).
+Außer im Ramsch und in den ersten Stichen gegen einen Grand löst jede Verteilung ein Double-Dummy-Solver exakt (alle Karten offen, alle spielen perfekt).
 Die Gewinnchance ist der Anteil der Verteilungen, in denen deine Partei gewinnt; Schneider fließt als kleiner Zusatz ein.
 Die Rechnung läuft parallel in Web Workern. Beim ersten Stich ist sie wegen der vielen offenen Karten am langsamsten (einige Sekunden).
 

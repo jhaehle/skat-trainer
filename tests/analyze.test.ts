@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { analyzeDiscards, analyzeMoves, observe, sampleWorlds } from '../src/analysis/analyze';
+import { Analysis, Observation, analyzeDiscards, analyzeMoves, differenceError, grandStrength, observe, sampleWorlds, usesPlayouts } from '../src/analysis/analyze';
 import { botAct } from '../src/bots/simple';
-import { sameCard } from '../src/engine/cards';
+import { cardId, parseCards, sameCard } from '../src/engine/cards';
 import { Game } from '../src/engine/game';
 import { effectiveSuit } from '../src/engine/rules';
 
@@ -106,5 +106,63 @@ describe('sampling robustness', () => {
     const viewer = [0, 1, 2].find((s) => s !== d)!;
     const obs = { ...observe(g, viewer)!, bid: 200 };
     expect(sampleWorlds(obs, 10, 1).length).toBe(10);
+  });
+});
+
+describe('defending against a Grand', () => {
+  /** Joerg's hand of 2026-12-24: the trainer used to advise the small Unter. */
+  const lead = (hand: string): Observation => ({
+    kind: 'G',
+    declarer: 2,
+    viewer: 0,
+    hands: [parseCards(hand), null, null],
+    handSizes: [10, 10, 10],
+    tricks: [],
+    current: { leader: 0, cards: [], seats: [] },
+    skat: null,
+    target: 61,
+    bid: 40,
+    handGame: false,
+  });
+  const obs = lead('DJ CQ ST SK HT H7 DA DK D8 D7');
+
+  it('gives the declarer only hands worth a Grand', () => {
+    const worlds = sampleWorlds(obs, 500, 1);
+    expect(worlds).toHaveLength(500);
+    for (const w of worlds) expect(grandStrength([...w.hands[2], ...w.skat])).toBeGreaterThanOrEqual(5);
+  });
+
+  it('still finds deals when the viewer holds most of the strength', () => {
+    const worlds = sampleWorlds(lead('CJ SJ DJ CA SA HA CT ST H7 D7'), 24, 1);
+    expect(worlds).toHaveLength(24);
+  });
+
+  it('recommends the long suit, not the small Unter', () => {
+    expect(usesPlayouts(obs)).toBe(true);
+    const a = analyzeMoves(obs, { samples: 1000, seed: 1 });
+    const win = (id: string) => a.moves.find((m) => cardId(m.card) === id)!.win;
+    expect(win('D7')).toBeGreaterThan(win('DJ') + 0.1);
+    const best = a.moves.reduce((x, m) => (m.utility > x.utility ? m : x));
+    expect(best.card.suit + best.card.rank).toMatch(/^D[78]$/);
+  });
+
+  it('keeps known voids when it re-discards for the declarer', () => {
+    const o: Observation = {
+      ...lead('DJ CQ ST SK HT H7 DK D8 D7'),
+      handSizes: [9, 9, 8],
+      tricks: [{ cards: parseCards('DA D9 HJ'), seats: [0, 1, 2], winner: 2 }],
+      current: { leader: 2, cards: parseCards('CJ'), seats: [2] },
+    };
+    for (const w of sampleWorlds(o, 100, 1)) {
+      expect(w.hands[2].some((c) => c.suit === 'D' && c.rank !== 'J')).toBe(false);
+      expect(w.hands[2]).toHaveLength(8);
+      expect(w.skat).toHaveLength(2);
+    }
+  });
+
+  it('measures the sampling error on the same deals', () => {
+    const a = { samples: 100, joint: [[60, 50], [50, 50]] } as Analysis;
+    expect(differenceError(a, 0, 1)).toBeCloseTo(0.03);
+    expect(differenceError(a, 0, 0)).toBe(0);
   });
 });

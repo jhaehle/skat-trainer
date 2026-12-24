@@ -123,7 +123,8 @@ function merge(parts: Analysis[]): Analysis | null {
     const lost = m.schneiderLost === null ? null : avg((x) => x.schneiderLost ?? 0);
     return { card: m.card, win, schneider: sch, schneiderLost: lost, utility: avg((x) => x.utility), samples: total };
   });
-  return { kind: valid[0].kind, viewer: valid[0].viewer, samples: total, moves };
+  const joint = valid[0].joint.map((row, i) => row.map((_, j) => valid.reduce((s, p) => s + p.joint[i][j], 0)));
+  return { kind: valid[0].kind, viewer: valid[0].viewer, samples: total, moves, joint };
 }
 
 let shared: AnalysisPool | null = null;
