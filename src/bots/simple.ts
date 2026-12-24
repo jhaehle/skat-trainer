@@ -147,7 +147,7 @@ export function chooseDiscard(cards: readonly Card[], kind: Kind): [Card, Card] 
   return [picked[0], picked[1]];
 }
 
-function discardScore(card: Card, hand: readonly Card[], kind: Kind): number {
+export function discardScore(card: Card, hand: readonly Card[], kind: Kind): number {
   if (kind === 'N') {
     // Throw the most dangerous card: high cards in suits without low cover.
     const without = hand.filter((c) => !sameCard(c, card));
@@ -219,14 +219,22 @@ export function botRe(game: Game, seat: number): void {
 
 // ---- Card play -------------------------------------------------------
 
-function playedCards(game: Game): Card[] {
+/** What the rule-based card play looks at. A Game fits, and so does a simulated deal. */
+export type PlayView = Pick<Game, 'kind' | 'declarer' | 'legalMoves'> & {
+  readonly hands: readonly Card[][];
+  readonly discarded: readonly Card[];
+  readonly tricks: readonly { cards: Card[] }[];
+  readonly currentTrick: { cards: Card[]; seats: number[] } | null;
+};
+
+function playedCards(game: PlayView): Card[] {
   const out: Card[] = [];
   for (const t of game.tricks) out.push(...t.cards);
   if (game.currentTrick) out.push(...game.currentTrick.cards);
   return out;
 }
 
-function unseenCards(game: Game, seat: number): Card[] {
+function unseenCards(game: PlayView, seat: number): Card[] {
   const known = [...playedCards(game), ...game.hands[seat]];
   if (seat === game.declarer) known.push(...game.discarded);
   return createDeck().filter((c) => !known.some((k) => sameCard(k, c)));
@@ -240,7 +248,7 @@ function highestBy<T>(items: readonly T[], f: (x: T) => number): T {
   return items.slice().sort((a, b) => f(b) - f(a))[0];
 }
 
-export function botPlay(game: Game, seat: number): Card {
+export function botPlay(game: PlayView, seat: number): Card {
   const legal = game.legalMoves(seat);
   if (legal.length === 1) return legal[0];
   const kind = game.kind!;
@@ -319,7 +327,7 @@ function unbeatable(card: Card, led: Suit | 'T', kind: GameKind, unseen: Card[])
   return !unseen.some((u) => beats(u, card, led, kind));
 }
 
-function playNull(game: Game, seat: number, legal: Card[]): Card {
+function playNull(game: PlayView, seat: number, legal: Card[]): Card {
   const trick = game.currentTrick!;
   const isDecl = seat === game.declarer;
   const st = (c: Card) => strength(c, 'N');

@@ -150,7 +150,7 @@ describe('general', () => {
   });
 
   const stat = (id: string, win: number) => ({ card: parseCard(id), win, schneider: null, schneiderLost: null, utility: win, samples: 50 });
-  const analysis = (j: number, d: number) => ({ kind: 'G' as const, viewer: 0, samples: 50, moves: [stat('DJ', j), stat('D8', d)] });
+  const analysis = (j: number, d: number) => ({ kind: 'G' as const, viewer: 0, samples: 50, joint: [[j * 50, 0], [0, d * 50]], moves: [stat('DJ', j), stat('D8', d)] });
   const broken = new Map([['DJ', [{ rule: 'Im Grand lange Farbe anspielen', why: 'Darum.' }]]]);
 
   it('puts the violation first even if the calculation likes the card', () => {

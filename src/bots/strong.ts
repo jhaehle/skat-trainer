@@ -1,7 +1,7 @@
 // Strong computer opponents: the same PIMC analysis the trainer uses.
 // Bidding and game choice simulate the Skat pickup, card play samples
 // consistent card distributions and solves each double-dummy.
-import { Analysis, observe } from '../analysis/analyze';
+import { Analysis, observe, usesPlayouts } from '../analysis/analyze';
 import type { AnalysisBackend } from '../analysis/local';
 import { Card, SUITS, Suit, sameCard } from '../engine/cards';
 import { Game } from '../engine/game';
@@ -160,7 +160,9 @@ async function strongPlay(game: Game, seat: number, pool: AnalysisBackend): Prom
   }
   const cardsLeft = game.hands[seat].length;
   // Keep the table moving: early tricks are expensive, so fewer samples there.
-  const a = await pool.analyzeMoves(obs, { samples: cardsLeft >= 8 ? 12 : 24, timeBudgetMs: 900, minSamples: 2 });
+  // Played-out deals (early Grand defence) are cheap but need large numbers.
+  const samples = usesPlayouts(obs) ? 1000 : cardsLeft >= 8 ? 12 : 24;
+  const a = await pool.analyzeMoves(obs, { samples, timeBudgetMs: 900, minSamples: 2 });
   game.play(seat, pickCard(a, botPlay(game, seat)));
 }
 
