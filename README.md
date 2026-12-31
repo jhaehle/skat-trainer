@@ -21,7 +21,7 @@ Grundlage ist die Internationale Skatordnung (ISkO), ergänzt um diese Hausregel
 
 Der Trainer (oben rechts ein- und ausschaltbar) bewertet deine Entscheidungen vom Reizen bis zum letzten Stich:
 
-- **Reizen:** „Tipp“ zeigt beim Reizen die Gewinnchance je sinnvollem Spiel nach Skataufnahme und bis wohin reizbar ist (Grenze: 50 % Gewinnchance, wie bei den starken Gegnern). Nach dem Reizen: zu früh gepasst / zu hoch gereizt / passt.
+- **Reizen:** bewertet nur deine zehn Karten und deinen Platz nach Faustregeln, sofort und ohne Simulation (siehe „Reizregeln“). „Tipp“ zeigt die Punkte je Spiel und bis wohin reizbar ist, nach dem Reizen kommt das Urteil.
 - **Spielwahl:** nach der Skataufnahme wird dein Spiel (mit bestem Drücken) mit bis zu drei Alternativen verglichen, über die erwartete Listenpunktzahl (+Wert bei Gewinn, −2× Wert bei Verlust).
 - **Tipp beim Ausspielen:** zeigt für jede spielbare Karte die Gewinnchance deiner Partei, die beste regelkonforme Karte ist gelb markiert, Karten gegen die Regelsammlung tragen ein ⚠.
 - **Regelsammlung:** Verstöße stehen vor den Prozentwerten, sofort nach dem Zug und im Rückblick (siehe unten).
@@ -31,6 +31,20 @@ Der Trainer (oben rechts ein- und ausschaltbar) bewertet deine Entscheidungen vo
 - **Feedback nach jedem Zug:** Bester Zug / Gut / Ungenau / Fehler, mit der besseren Alternative.
 - **Drücken:** vergleicht deine zwei gedrückten Karten mit den sinnvollsten Alternativen.
 - **Rückblick** am Spielende, dazu alle Blätter zum Nachvollziehen.
+
+### Reizregeln
+
+Umgesetzt in `src/analysis/bidrules.ts`. Skat und Gegnerkarten gehen nicht ein.
+
+| Spiel | Punkte | Reizbar |
+|---|---|---|
+| Farbspiel | je Trumpf 1, Trumpf-Ass und -10 je 1 extra, je sicherer Unterstich 1; daneben Ass 1, Ass-10 2, Ass-10-König 2,5, 10-König 1, 10 allein 0,5, König-Ober-x 0,5; Vorhand 0,5 | ab 8,5 bis zum Spielwert; 7,5 bis 8 Grenzfall: 18 sagen, nicht halten |
+| Grand | je Unter 1, je Ass 1, Vorhand 1, lange Farbe mit Ass-10-König ab 4 Karten 1 (nur mit mindestens zwei Untern) | ab 6; 5 Grenzfall |
+| Null | schwache Karten zählen (eine Farbe ist sicher, wenn man jede Karte unterlaufen kann, z. B. 7-9-Unter) | bis 1; 2 Grenzfall |
+
+Mit weniger als 5 Trümpfen wird kein Farbspiel empfohlen, mit genau 5 Trümpfen ohne Ass daneben ist es höchstens ein Grenzfall.
+
+Quellen: 8,5- und 5-Punkte-Regel aus [Mein Skat-Kompendium](https://skatclub-alter-peter.de/onewebmedia/Skatkompendium/Mein%20Skat-Kompendium-1.pdf) (S. 28-29), Trumpfzahl aus [Besser Skat spielen](https://dskv.de/app/uploads/sites/59/2021/02/besser-Skat-spielen-V1b.pdf) (W. Rui, S. 38). Eigene Ergänzungen: der Punkt für die lange Farbe im Grand (nach der Regelsammlung „Länge schlägt oft Buben“) und die Null-Grenzen.
 
 ### Regelsammlung
 
@@ -51,7 +65,7 @@ Außer im Ramsch und in den ersten Stichen gegen einen Grand löst jede Verteilu
 Die Gewinnchance ist der Anteil der Verteilungen, in denen deine Partei gewinnt; Schneider fließt als kleiner Zusatz ein.
 Die Rechnung läuft parallel in Web Workern. Beim ersten Stich ist sie wegen der vielen offenen Karten am langsamsten (einige Sekunden).
 
-Grenzen: PIMC unterschätzt den Wert von Informationsverschleierung, und Rückschlüsse aus dem Reizen der Gegenspieler fließen noch nicht ein. Die Reizbewertung ist Double-Dummy und damit eher optimistisch für den Spieler (er „sieht“ die Kartenverteilung).
+Grenzen: PIMC unterschätzt den Wert von Informationsverschleierung, und Rückschlüsse aus dem Reizen der Gegenspieler fließen noch nicht ein. Die starken Computergegner reizen weiter nach ihrer Simulation, nicht nach den Reizregeln.
 
 ## Entwicklung
 

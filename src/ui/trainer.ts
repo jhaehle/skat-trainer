@@ -1,7 +1,8 @@
 // Trainer: analyses the human's decisions and explains better alternatives.
 // Covers bidding, game choice + discard, card play (trump games, Null, Ramsch).
-import { Analysis, DiscardStat, GameEstimate, MoveStat, Observation, differenceError, observe, usesPlayouts } from '../analysis/analyze';
+import { Analysis, DiscardStat, MoveStat, Observation, differenceError, observe, usesPlayouts } from '../analysis/analyze';
 import { AnalysisPool, sharedPool } from '../analysis/client';
+import { HandRating, rateHand } from '../analysis/bidrules';
 import { Violation, checkDiscard, checkMoves } from '../analysis/rulebook';
 import { nullDanger, trumpStrength } from '../bots/simple';
 import { Card, SUITS, SUIT_NAMES, Suit, cardId, cardName, sameCard } from '../engine/cards';
@@ -32,8 +33,6 @@ const GRADE_TEXT: Record<Grade, string> = {
   mistake: 'Fehler',
 };
 
-/** Same threshold as the strong computer player, so advice and bots agree. */
-export const BID_MIN_WIN = 0.5;
 /** Ramsch and early Grand defence: deals are only played out, not solved, so many more fit in the time. */
 const PLAYOUT_SAMPLES = 2000;
 
@@ -60,32 +59,50 @@ export function expectedScore(value: number, win: number): number {
 }
 
 export interface BidReview {
+  /** Highest bid the rules recommend (0 = pass). */
   limit: number;
-  best: GameEstimate | null;
   humanMax: number;
   passedAt: number | null;
   grade: Grade;
   text: string;
 }
 
+const num = (x: number) => String(x).replace('.', ',');
+
+/** Where the game stands by the rule, e.g. "Grün hat 8 von 8,5 Punkten". */
+function standing(r: HandRating): string {
+  if (r.kind === 'N') return r.points === 0 ? 'Null ohne schwache Karte' : `Null mit ${r.points} schwachen ${r.points === 1 ? 'Karte' : 'Karten'}`;
+  return `${GAME_NAMES[r.kind]} hat ${num(r.points)} von ${num(r.need)} Punkten`;
+}
+
+const breakdown = (r: HandRating) => [...r.parts, ...(r.note ? [`Aber: ${r.note}`] : [])].join(' · ');
+
+/** In a borderline suit game one may open with 18, but not go on. */
+const borderLimit = (r: HandRating) => (r.kind === 'N' || r.kind === 'G' ? r.value : 18);
+
 /**
- * Compare the human's bidding with the simulated recommendation.
+ * Judge the human's bidding by the rules of thumb for their own ten cards.
  * `log` is the bidding log, `seat` the human.
  */
-export function reviewBidding(estimates: GameEstimate[], log: { seat: number; text: string }[], seat: number): BidReview {
-  const playable = estimates.filter((e) => e.win >= BID_MIN_WIN);
-  const limit = playable.length ? Math.max(...playable.map((e) => e.value)) : 0;
-  const best = playable.length ? playable.filter((e) => e.value === limit).sort((a, b) => b.win - a.win)[0] : null;
+export function reviewBidding(ratings: HandRating[], log: { seat: number; text: string }[], seat: number): BidReview {
+  const playable = ratings.filter((r) => r.verdict === 'play').sort((a, b) => b.value - a.value);
+  const border = ratings.filter((r) => r.verdict === 'border').sort((a, b) => borderLimit(b) - borderLimit(a));
+  const limit = playable[0]?.value ?? 0;
 
   let highest = 0;
   let humanMax = 0;
+  let held = false; // said "ja" to the highest value they went to
   let passedAt: number | null = null;
   log.forEach((ev, i) => {
     const n = parseInt(ev.text, 10);
     if (ev.seat === seat) {
-      if (!Number.isNaN(n)) humanMax = Math.max(humanMax, n);
-      else if (ev.text === 'ja') humanMax = Math.max(humanMax, highest);
-      else if (ev.text === 'passe') {
+      if (!Number.isNaN(n)) {
+        humanMax = n;
+        held = false;
+      } else if (ev.text === 'ja') {
+        humanMax = highest;
+        held = true;
+      } else if (ev.text === 'passe') {
         const prev = log[i - 1];
         const responding = prev !== undefined && prev.seat !== seat && !Number.isNaN(parseInt(prev.text, 10));
         passedAt = responding ? highest : (BID_VALUES.find((v) => v > highest) ?? 18);
@@ -94,23 +111,35 @@ export function reviewBidding(estimates: GameEstimate[], log: { seat: number; te
     if (!Number.isNaN(n)) highest = n;
   });
 
-  const kindName = (e: GameEstimate) => GAME_NAMES[e.kind];
-  let grade: Grade = 'best';
-  let text: string;
-  if (passedAt !== null && best && limit >= passedAt) {
-    grade = best.win >= 0.7 ? 'mistake' : 'inaccurate';
-    text = `zu früh gepasst bei ${passedAt}: ${kindName(best)} hatte ${pct(best.win)} Gewinnchance (reizbar bis ${limit})`;
-  } else if (humanMax > limit) {
-    const reach = estimates.filter((e) => e.value >= humanMax).sort((a, b) => b.win - a.win)[0];
-    grade = reach && reach.win >= 0.4 ? 'inaccurate' : 'mistake';
-    text =
-      `zu hoch gereizt: ${humanMax}, empfohlen ${limit ? `bis ${limit}` : 'passen'}` +
-      (reach ? ` (${kindName(reach)} für ${humanMax}: ${pct(reach.win)})` : ` (kein Spiel ist ${humanMax} wert)`);
-  } else {
-    text = `passt, empfohlen ${limit ? `bis ${limit} (${kindName(best!)}, ${pct(best!.win)})` : 'passen'}`;
+  const done = (grade: Grade, text: string, r?: HandRating): BidReview => {
+    const detail = r ? breakdown(r) : '';
+    return { limit, humanMax, passedAt, grade, text: detail ? `${text}<br><span class="muted">${detail}</span>` : text };
+  };
+
+  if (passedAt !== null && limit >= passedAt) {
+    // The best supported game among those worth the value at which we passed.
+    const r = playable.filter((x) => x.value >= passedAt!).reduce((a, b) => (lead(b) > lead(a) ? b : a));
+    return done(lead(r) >= 0.5 ? 'mistake' : 'inaccurate', `zu früh gepasst bei ${passedAt}. ${standing(r)}, reizbar bis ${r.value}.`, r);
   }
-  return { limit, best, humanMax, passedAt, grade, text };
+  if (humanMax > limit) {
+    const covers = border.find((r) => borderLimit(r) >= humanMax && (r.kind === 'N' || r.kind === 'G' || !held));
+    if (covers) return done('good', `Grenzfall. ${standing(covers)}. ${humanMax} ist vertretbar, Passen auch.`, covers);
+    const close = border.find((r) => r.value >= humanMax);
+    if (close) {
+      const advice = limit ? `Empfohlen bis ${limit}.` : held && humanMax === 18 ? '18 sagen geht, halten nicht.' : `18 sagen geht, bis ${humanMax} war zu hoch.`;
+      return done('inaccurate', `Grenzfall. ${standing(close)}. ${advice}`, close);
+    }
+    if (limit) return done('mistake', `zu hoch gereizt: ${humanMax}. ${standing(playable[0])}, reizbar nur bis ${limit}.`, playable[0]);
+    const r = ratings.filter((x) => x.value >= humanMax)[0];
+    return done('mistake', r ? `zu hoch gereizt: ${humanMax}, empfohlen passen. ${standing(r)}.` : `zu hoch gereizt: ${humanMax}, kein Spiel ist das wert.`, r);
+  }
+  if (limit) return done('best', `passt. ${standing(playable[0])}, reizbar bis ${limit}.`, playable[0]);
+  const top = border[0] ?? ratings[0];
+  return done('best', border.length ? `passt. ${standing(top)}, ein Grenzfall.` : `passt. Kein Spiel erreicht die nötigen Punkte (${standing(top)}).`, top);
 }
+
+/** How far a game is above what the rule asks for. */
+const lead = (r: HandRating) => (r.kind === 'N' ? r.need - r.points : r.points - r.need);
 
 export class Trainer {
   enabled: boolean;
@@ -120,8 +149,7 @@ export class Trainer {
   analysis: Analysis | null = null; // for the current card decision (may be partial)
   analyzing = false;
   private obs: Observation | null = null; // what `analysis` is based on
-  bidEstimates: GameEstimate[] | null = null;
-  private bidJob: Promise<GameEstimate[] | null> | null = null;
+  private ratings: HandRating[] | null = null; // the human's ten cards, by the bidding rules
   private bidReviewed = false;
   private broken: Broken = new Map(); // for the current card decision
   private key = '';
@@ -147,8 +175,7 @@ export class Trainer {
     this.showHint = false;
     this.key = '';
     this.jobs.clear();
-    this.bidEstimates = null;
-    this.bidJob = null;
+    this.ratings = null;
     this.bidReviewed = false;
   }
 
@@ -166,57 +193,39 @@ export class Trainer {
 
   // ---- Bidding -------------------------------------------------------
 
-  /** Start the hand evaluation as soon as the human sees the cards. */
+  /** Rate the hand as soon as the human sees the cards. */
   onBiddingStart(game: Game, seat: number): void {
-    if (!this.enabled || this.bidJob || game.phase !== 'bidding') return;
-    const pool = this.getPool();
-    if (!pool) return;
-    const hand = game.hands[seat].slice();
-    const kinds: Kind[] = ([...SUITS, 'G'] as (Suit | 'G')[])
-      .map((k) => ({ k, s: trumpStrength(hand, k) }))
-      .sort((a, b) => b.s - a.s)
-      .filter((x, i) => i === 0 || x.s >= (x.k === 'G' ? 5 : 3))
-      .slice(0, 3)
-      .map((x) => x.k as Kind);
-    if (nullDanger(hand) <= 4) kinds.push('N');
-    const gameNo = this.gameNo;
-    this.bidJob = pool
-      .evaluateHand({ hand, seat, forehand: game.forehand, kinds, samples: 24, timeBudgetMs: 4000, seed: Math.floor(Math.random() * 1e9) })
-      .then((e) => {
-        if (gameNo !== this.gameNo) return null;
-        this.bidEstimates = e.sort((a, b) => b.win - a.win);
-        this.render();
-        return this.bidEstimates;
-      })
-      .catch(() => null);
+    if (!this.enabled || this.ratings || game.phase !== 'bidding') return;
+    this.ratings = rateHand(game.hands[seat], seat === game.forehand);
   }
 
   /** Call once bidding is over: grades the human's bidding. */
   onBiddingDone(game: Game, seat: number): void {
-    if (!this.enabled || this.bidReviewed || !this.bidJob) return;
+    if (!this.enabled || this.bidReviewed || !this.ratings) return;
     this.bidReviewed = true;
     this.showHint = false;
-    const gameNo = this.gameNo;
-    const log = game.bidding.log.slice();
-    this.pendingNotes++;
-    void this.bidJob.then((est) => {
-      if (gameNo !== this.gameNo) return;
-      this.pendingNotes--;
-      if (est) {
-        const r = reviewBidding(est, log, seat);
-        this.add({ order: -2, grade: r.grade, html: `${gradeSpan(r.grade, r.grade === 'best' ? 'Gut' : GRADE_TEXT[r.grade])} Reizen: ${r.text}` });
-      }
-      this.render();
-    });
+    const r = reviewBidding(this.ratings, game.bidding.log, seat);
+    this.add({ order: -2, grade: r.grade, html: `${gradeSpan(r.grade, r.grade === 'best' ? 'Gut' : GRADE_TEXT[r.grade])} Reizen: ${r.text}` });
   }
 
   bidHintHtml(): string {
-    if (!this.showHint) return '';
-    if (!this.bidEstimates) return '<span class="muted">Trainer bewertet dein Blatt …</span>';
-    const rows = this.bidEstimates
-      .map((e) => `${GAME_NAMES[e.kind]} ${pct(e.win)}${e.win >= BID_MIN_WIN ? ` · reizbar bis ${e.value}` : ''}`)
-      .join(' &nbsp;|&nbsp; ');
-    return `<span>Gewinnchance nach Skataufnahme: ${rows}</span>`;
+    if (!this.showHint || !this.ratings) return '';
+    const shown = this.ratings.filter((r) => r.verdict !== 'pass').slice(0, 3);
+    if (!shown.length) shown.push(this.ratings[0]);
+    return shown
+      .map((r) => {
+        const advice =
+          r.verdict === 'play'
+            ? `reizbar bis ${r.value}`
+            : r.verdict === 'pass'
+              ? 'passen'
+              : r.kind === 'N' || r.kind === 'G'
+                ? `Grenzfall, vertretbar bis ${r.value}`
+                : 'Grenzfall, 18 sagen geht, halten nicht';
+        const detail = breakdown(r);
+        return `<span><b>${standing(r)}</b>: ${advice}${detail ? ` <span class="muted">(${detail})</span>` : ''}</span>`;
+      })
+      .join('<br>');
   }
 
   // ---- Card play -----------------------------------------------------
@@ -433,7 +442,7 @@ export class Trainer {
         <h3>Trainer-Rückblick ${rows ? `<small class="muted">${counts}</small>` : ''}</h3>
         ${rows ? `<ul>${rows}</ul>` : ''}
         ${pending}
-        <p class="muted small">Regelverstoß = Zug gegen die Skat-Regelsammlung, obwohl eine regelkonforme Karte spielbar war. Gewinnchance = Anteil zufälliger, zu deinem Wissen passender Kartenverteilungen, in denen deine Partei bei bestem Spiel aller gewinnt. Erwartung = durchschnittliche Listenpunkte (+Wert bei Gewinn, −2× Wert bei Verlust). Ramsch: Verlustrisiko = Anteil der Kartenverteilungen, in denen du am Ende die meisten Augen hast, wenn alle drei nach einfachen Regeln Augen vermeiden. Gegenspiel beim Grand, Stich 1 bis 3: verdeckt nach einfachen Regeln zu Ende gespielt. „Gleichwertig“ heißt: Der Unterschied liegt innerhalb der Messungenauigkeit.</p>
+        <p class="muted small">Reizen: bewertet nur deine zehn Karten und deinen Platz nach Faustregeln, nicht den Skat oder die Gegnerkarten. Farbspiel ab 8,5 Punkten (je Trumpf 1, Trumpf-Ass und -10 je 1 extra, sichere Unterstiche, Asse und besetzte Zehnen daneben), Grand ab 6 Punkten (Unter, Asse, lange Farbe, Vorhand). Regelverstoß = Zug gegen die Skat-Regelsammlung, obwohl eine regelkonforme Karte spielbar war. Gewinnchance = Anteil zufälliger, zu deinem Wissen passender Kartenverteilungen, in denen deine Partei bei bestem Spiel aller gewinnt. Erwartung = durchschnittliche Listenpunkte (+Wert bei Gewinn, −2× Wert bei Verlust). Ramsch: Verlustrisiko = Anteil der Kartenverteilungen, in denen du am Ende die meisten Augen hast, wenn alle drei nach einfachen Regeln Augen vermeiden. Gegenspiel beim Grand, Stich 1 bis 3: verdeckt nach einfachen Regeln zu Ende gespielt. „Gleichwertig“ heißt: Der Unterschied liegt innerhalb der Messungenauigkeit.</p>
       </div>`;
   }
 }
