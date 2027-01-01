@@ -54,8 +54,10 @@ Der Trainer prüft jede deiner Karten und dein Drücken gegen eine Sammlung von 
 |---|---|
 | Alleinspieler Farbspiel | Trumpf ziehen ab 5 Trümpfen, lange Fehlfarbe erst nach dem Trumpfziehen, in Mittelhand mit Unter statt 10 stechen, sauber drücken |
 | Alleinspieler Grand | keine blanke 10 anspielen, letzten Unter als Übergang behalten |
-| Gegenspieler | kurzer Weg lange Farbe / langer Weg kurze Farbe (Fassung des Deutschen Skatverbands), kein Trumpf anspielen, im Grand die längste Farbe, Ass-10-x zusammenhalten, richtig schmieren, Lusche abwerfen, Gabel halten, Partner nicht überstechen |
+| Gegenspieler | kurzer Weg lange Farbe / langer Weg kurze Farbe (Fassung des Deutschen Skatverbands), kein Trumpf anspielen (Ausnahmen unten), im Grand die längste Farbe, Ass-10-x zusammenhalten, richtig schmieren, Lusche abwerfen, Gabel halten, Partner nicht überstechen |
 | Ramsch | nie mit dem Eichel-Unter eröffnen, kleine Unter früh, blanke Volle nie anspielen, aber abwerfen, von unten nach oben, Ausstieg behalten |
+
+Trumpf anspielen ist im Gegenspiel erlaubt, wenn der Alleinspieler selbst nie Trumpf gezogen hat, obwohl er am Ausspiel war, oder wenn du den höchsten verbleibenden Trumpf ausspielst und dein Partner nachweislich keinen Trumpf mehr hat oder nach deinen höchsten Trümpfen höchstens ein fremder übrig bleibt. Es zählen nur Karten, die du kennst; Trümpfe im Skat gelten als „draußen“.
 
 Nicht geprüft: Mitzählen und Abwurfsignale (an der Karte nicht erkennbar), „Länge schlägt Buben“ sowie König/Ober früh anspielen (nur als Ausnahme beim Trumpfziehen), Durchmarsch, Jungfrau und Schieben (spielt die App nicht). Für Null enthält die Sammlung keine Regeln.
 
