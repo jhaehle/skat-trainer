@@ -90,6 +90,31 @@ describe('defenders', () => {
     expect(rules(obs('H', 1, hand), 'HJ')).toEqual(['Als Gegenspieler kein Trumpf anspielen']);
     expect(rules(obs('H', 1, 'HJ CK C9 C8 S9 S8 DA D7', { tricks: ['1:ST SA SK'] }), 'HJ')).toEqual([]);
   });
+  describe('drawing trumps with the highest ones left', () => {
+    const rule = ['Als Gegenspieler kein Trumpf anspielen'];
+    // Grün is trump, declarer is seat 1. Trick 9, two cards left.
+    const drawn = ['1:S9 CJ S7', '1:S8 SJ DJ', '1:SQ C8 SA'];
+    it('allows it when at most one other trump stays out', () => {
+      // Only S10 and SK are left.
+      const o = obs('S', 1, 'HJ HK', { tricks: drawn });
+      expect(rules(o, 'HJ')).toEqual([]);
+    });
+    it('counts several top trumps', () => {
+      const tricks = ['1:S9 CJ S7', '1:S8 SJ SA'];
+      // SQ, SK, S10 are out: fine with two top trumps, too many for one.
+      expect(rules(obs('S', 1, 'HJ DJ HK', { tricks }), 'DJ')).toEqual([]);
+      expect(rules(obs('S', 1, 'HJ HK', { tricks: ['1:S9 CJ S7', '1:S8 SJ DJ', '1:C7 C8 SA'] }), 'HJ')).toEqual(rule);
+    });
+    it('allows it once the partner has shown no trump', () => {
+      const own = '0:SA S9 D7';
+      expect(rules(obs('S', 1, 'CJ HK H9', { tricks: [own] }), 'CJ')).toEqual([]);
+      // The declarer being the one without trump does not count.
+      expect(rules(obs('S', 1, 'CJ HK H9', { tricks: ['0:SA D7 S9'] }), 'CJ')).toEqual(rule);
+    });
+    it('still objects when a higher trump may be out', () => {
+      expect(rules(obs('S', 1, 'DJ HK', { tricks: [...drawn.slice(0, 1), '1:S8 SJ SA', '1:SQ SK ST'] }), 'DJ')).toEqual(rule);
+    });
+  });
   it('Grand: long suit, no Jack, keep A-10-x together', () => {
     const o = obs('G', 2, 'DJ CQ ST SK HT H7 DA DK D8 D7');
     expect(flagged(o)).toEqual(['CQ', 'DJ', 'H7', 'HT', 'SK', 'ST'].sort());

@@ -148,9 +148,10 @@ function defenderLead(x: Context, card: Card): Violation[] {
     // Exception: a declarer who was on lead but never drew trumps has few.
     const own = old.filter((l) => l.seat === obs.declarer);
     const fewTrumps = own.length > 0 && !own.some((l) => isTrump(l.card, kind));
-    if (!fewTrumps) {
+    if (!fewTrumps && !drawsSafely(x, card)) {
       const fork = x.declarerPos === 1 ? ' Ausnahme: Du zerschlägst gezielt seine Gabel in Mittelhand.' : '';
-      out.push({ rule: 'Als Gegenspieler kein Trumpf anspielen', why: `Trumpf hilft fast immer dem Alleinspieler.${fork}` });
+      const top = isTopTrump(x, card) ? ' Deiner ist zwar der höchste, aber es sind noch zu viele draußen, und dein Partner kann welche davon haben.' : '';
+      out.push({ rule: 'Als Gegenspieler kein Trumpf anspielen', why: `Trumpf hilft fast immer dem Alleinspieler.${top}${fork}` });
     }
     return out;
   }
@@ -170,6 +171,26 @@ function defenderLead(x: Context, card: Card): Violation[] {
     out.push({ rule: 'Gabel hinter dem Alleinspieler halten', why: 'Du sitzt hinter ihm. Halte die Gabel zusammen und lass ihn die Farbe anspielen.' });
   }
   return out;
+}
+
+/** No trump the player cannot see beats this one. */
+function isTopTrump({ kind, unseen }: Context, card: Card): boolean {
+  return isTrump(card, kind) && !unseen.some((u) => isTrump(u, kind) && strength(u, kind) > strength(card, kind));
+}
+
+/**
+ * Joerg's exception: with the highest remaining trumps a defender may draw the
+ * declarer's. Holding the top one is not enough, because the lead also costs the
+ * partner a trump. In simulated deals it paid off once the partner had shown to
+ * be out of trumps, or when our top trumps leave at most one other trump out.
+ */
+function drawsSafely(x: Context, card: Card): boolean {
+  const { kind, hand, unseen, obs } = x;
+  if (!isTopTrump(x, card)) return false;
+  const partner = 3 - obs.viewer - obs.declarer;
+  const partnerVoid = obs.tricks.some((t) => isTrump(t.cards[0], kind) && !isTrump(t.cards[t.seats.indexOf(partner)], kind));
+  const out = unseen.filter((u) => isTrump(u, kind)).length;
+  return partnerVoid || out - hand.filter((c) => isTopTrump(x, c)).length <= 1;
 }
 
 /** Ass-Ober or 10-Ober with a card in between still out. */
